@@ -61,11 +61,25 @@ export const QUALITY_PRESETS = {
   },
 };
 
+export function isMobileDevice() {
+  if (typeof window === 'undefined') return false;
+  const coarse =
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(pointer: coarse)').matches;
+  return (
+    window.innerWidth < 768 ||
+    (coarse && window.innerWidth < 1024) ||
+    /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '')
+  );
+}
+
 export function getInitialQualityName() {
   if (typeof window === 'undefined') return 'high';
   const params = new URLSearchParams(window.location.search);
-  const q = (params.get('q') || 'high').toLowerCase();
-  return QUALITY_PRESETS[q] ? q : 'high';
+  const q = params.get('q')?.toLowerCase();
+  if (q && QUALITY_PRESETS[q]) return q;
+  // Auto-select smooth balanced preset on mobile phones while PC defaults to High
+  return isMobileDevice() ? 'medium' : 'high';
 }
 
 export function getQualityPreset(name) {

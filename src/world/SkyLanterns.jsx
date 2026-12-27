@@ -315,6 +315,10 @@ export function SkyLanterns() {
     // Orient lantern front panel cleanly toward the camera so wishes are always legible
     const yawBase = Math.atan2(-fwd.x, -fwd.z) + Math.PI;
 
+    // Pull lanterns slightly closer horizontally on portrait mobile screens so wishes remain inside the frame
+    const aspect = state.size.height > 0 ? state.size.width / state.size.height : 16 / 9;
+    const spreadScale = aspect < 0.92 ? 0.56 : aspect < 1.35 ? 0.78 : 1.0;
+
     for (let i = 0; i < lanterns.length; i++) {
       const l = lanterns[i];
       const obj = meshRefs.current[i];
@@ -325,8 +329,8 @@ export function SkyLanterns() {
         l.y = 0.55;
       }
 
-      const lx = cam.x + fwd.x * l.depth + right.x * l.rightOff;
-      const lz = cam.z + fwd.z * l.depth + right.z * l.rightOff;
+      const lx = cam.x + fwd.x * l.depth + right.x * (l.rightOff * spreadScale);
+      const lz = cam.z + fwd.z * l.depth + right.z * (l.rightOff * spreadScale);
       const ground = getTerrainHeight(lx, lz);
       const wind = getWindJS(lx, lz, t * 0.65 + l.phase, 0.45);
 

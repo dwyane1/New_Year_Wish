@@ -6,9 +6,10 @@ import { walkPath, getTerrainHeight } from '../world/PathCurve';
 import { getInitialPathParam } from '../config/qualityPresets';
 import { useGardenStore } from '../state/useGardenStore';
 import { wishStage } from '../world/wishAnchor';
+import { getResponsiveFov } from '../hooks/useViewport';
 
 export function CameraController() {
-  const { camera } = useThree();
+  const { camera, size } = useThree();
   const progressRef = useRef(0.0);
   const introActiveRef = useRef(false);
   const introTweenRef = useRef(null);
@@ -27,7 +28,17 @@ export function CameraController() {
   const setCameraProgress = useGardenStore((s) => s.setCameraProgress);
   const markInteracted = useGardenStore((s) => s.markInteracted);
 
-  // Configure shared stage coordinates whenever Wish Mode opens
+  // Dynamically adapt camera FOV whenever viewport resizes or rotates between PC & mobile
+  useEffect(() => {
+    const aspect = size.height > 0 ? size.width / size.height : 16 / 9;
+    const targetFov = getResponsiveFov(aspect);
+    if (Math.abs(camera.fov - targetFov) > 0.2) {
+      camera.fov = targetFov;
+      camera.updateProjectionMatrix();
+    }
+  }, [camera, size.width, size.height]);
+
+  // Configure shared stage coordinates whenever Wish Mode opens (adapts framing for portrait phones!)
   const configureWishStage = (pVal) => {
     const pClamped = Math.max(0.05, Math.min(0.84, pVal));
     const camPt = walkPath.getPointAt(pClamped);
@@ -38,18 +49,26 @@ export function CameraController() {
     fwd.normalize();
     const right = new THREE.Vector3(-fwd.z, 0, fwd.x).normalize();
 
+    const aspect = size.height > 0 ? size.width / size.height : 16 / 9;
+    const isPortrait = aspect < 0.95;
+
     const groundCam = getTerrainHeight(camPt.x, camPt.z);
     const groundGirl = getTerrainHeight(girlPt.x, girlPt.z);
 
-    wishStage.camPos.set(camPt.x, groundCam + 1.02, camPt.z);
+    // Pull camera slightly further back on portrait phones so girl, lanterns, moon & text fit comfortably
+    const pullBack = isPortrait ? 1.7 : 0.0;
+    wishStage.camPos.set(
+      camPt.x - fwd.x * pullBack,
+      groundCam + (isPortrait ? 1.15 : 1.02),
+      camPt.z - fwd.z * pullBack
+    );
     wishStage.girlPos.set(girlPt.x, groundGirl, girlPt.z);
     wishStage.forward.copy(fwd);
     wishStage.right.copy(right);
-    // Look smoothly upward past her head so the fireworks, moon, hearts & "Happy New Year 2027" fill the frame!
     wishStage.lookTarget.set(
-      camPt.x + fwd.x * 13.5,
-      groundCam + 3.65,
-      camPt.z + fwd.z * 13.5
+      wishStage.camPos.x + fwd.x * 13.5,
+      groundCam + (isPortrait ? 4.25 : 3.65),
+      wishStage.camPos.z + fwd.z * 13.5
     );
     wishStage.version += 1;
     wishStage.ready = true;

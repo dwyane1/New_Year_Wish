@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef } from 'react';
-import { useFrame } from '@react-three/fiber';
+import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { wishStage } from './wishAnchor';
 import { useGardenStore } from '../state/useGardenStore';
@@ -93,12 +93,14 @@ const fragmentShader = /* glsl */ `
 `;
 
 export function FireflyWishText() {
+  const { size } = useThree();
   const isWishOpen = useGardenStore((s) => s.isWishOpen);
   const pointsRef = useRef();
   const builtVersionRef = useRef(-1);
+  const builtAspectBucketRef = useRef('');
   const buildingRef = useRef(false);
   const fadeRef = useRef(0);
-  const clockRef = useRef(0);
+  const startMsRef = useRef(0);
   const deadRef = useRef(false);
 
   const { geometry, material } = useMemo(() => {
@@ -138,18 +140,29 @@ export function FireflyWishText() {
     };
   }, []);
 
-  const buildWishPoints = async (targetVersion) => {
+  const buildWishPoints = async (targetVersion, aspectBucket, isResize = false) => {
     if (buildingRef.current) return;
     buildingRef.current = true;
+    const prevVersion = builtVersionRef.current;
     builtVersionRef.current = targetVersion;
+    builtAspectBucketRef.current = aspectBucket;
 
-    try {
-      await Promise.race([
-        document.fonts.load('200px "Great Vibes"'),
-        new Promise((res) => setTimeout(res, 1200)),
-      ]);
-    } catch {
-      // Fallback cleanly if offline
+    // Only await font load if not already loaded (keeps resize instant & avoids resetting clock!)
+    const fontLoaded =
+      typeof document !== 'undefined' &&
+      document.fonts &&
+      typeof document.fonts.check === 'function' &&
+      document.fonts.check('158px "Great Vibes"');
+
+    if (!fontLoaded) {
+      try {
+        await Promise.race([
+          document.fonts.load('160px "Great Vibes"'),
+          new Promise((res) => setTimeout(res, 900)),
+        ]);
+      } catch {
+        // Fallback cleanly if offline
+      }
     }
     if (deadRef.current) {
       buildingRef.current = false;
@@ -161,11 +174,16 @@ export function FireflyWishText() {
     const U = new THREE.Vector3(0, 1, 0);
     material.uniforms.uR.value.copy(R);
 
-    // Center the 3-line cursive wish prominently in the upper open starry sky above the girl!
+    const isPortrait = aspectBucket === 'portrait';
+    const isTablet = aspectBucket === 'tablet';
+
+    // Fit 3-line cursive wish comfortably in the open upper starry sky above the lanterns on phones & PC!
+    const textDist = isPortrait ? 14.8 : 15.0;
+    const textLift = isPortrait ? 7.65 : 5.75;
     const C = wishStage.camPos
       .clone()
-      .addScaledVector(F, 15.0)
-      .addScaledVector(U, 5.75);
+      .addScaledVector(F, textDist)
+      .addScaledVector(U, textLift);
 
     const cv = document.createElement('canvas');
     cv.width = 1400;
@@ -176,7 +194,6 @@ export function FireflyWishText() {
     cx.textAlign = 'center';
     cx.textBaseline = 'alphabetic';
 
-    // Three-line cursive calligraphy: "Happy New Year" / "2027" / "Aanya"
     cx.font = '158px "Great Vibes", "Cormorant Garamond", cursive';
     cx.fillText('Happy New Year', 700, 178);
 
@@ -186,7 +203,8 @@ export function FireflyWishText() {
     cx.font = '196px "Great Vibes", "Cormorant Garamond", cursive';
     cx.fillText('Aanya', 700, 568);
 
-    const scale = 9.4 / 1280;
+    const worldWidth = isPortrait ? 6.6 : isTablet ? 8.2 : 9.4;
+    const scale = worldWidth / 1280;
     const img = cx.getImageData(0, 0, cv.width, cv.height).data;
     const Rn = createRNG(2027);
     const pts = [];
@@ -211,12 +229,13 @@ export function FireflyWishText() {
       items.push([C, off, 0, gatherStart, 999]);
     }
 
-    // Surround the words with 8 crisp glowing rose-pink hearts (exact curve from her-garden)
+    // Just 3 delicate hearts scaled proportionally to viewport width
+    const hSpreadScale = isPortrait ? 0.68 : isTablet ? 0.85 : 1.0;
     for (const [r, u, d, sz, ord] of HEARTS) {
       const hc = C.clone()
         .addScaledVector(F, d)
-        .addScaledVector(R, r)
-        .addScaledVector(U, u - 1.2);
+        .addScaledVector(R, r * hSpreadScale)
+        .addScaledVector(U, (u - 1.2) * (isPortrait ? 0.82 : 1.0));
       const t0 = 0.2 + ord * 0.22;
       for (let i = 0; i < HEART_PTS; i++) {
         const a = (i / HEART_PTS) * Math.PI * 2;
@@ -274,25 +293,33 @@ export function FireflyWishText() {
       geometry.attributes[n].needsUpdate = true;
     }
     geometry.setDrawRange(0, v);
-    clockRef.current = 0;
+    // Keep fireflies already formed when simply resizing/rotating the viewport!
+    if (!isResize && prevVersion !== targetVersion) {
+      startMsRef.current = performance.now();
+    }
     buildingRef.current = false;
   };
 
   useFrame((_, delta) => {
     const dt = Math.min(delta, 0.05);
 
-    // Zero-race trigger: build immediately whenever Wish Mode becomes ready with a new stage version!
-    if (isWishOpen && wishStage.ready && builtVersionRef.current !== wishStage.version) {
-      buildWishPoints(wishStage.version);
+    const aspect = size.height > 0 ? size.width / size.height : 16 / 9;
+    const aspectBucket = aspect < 0.92 ? 'portrait' : aspect < 1.35 ? 'tablet' : 'desktop';
+
+    const versionChanged = builtVersionRef.current !== wishStage.version;
+    const bucketChanged = builtAspectBucketRef.current !== aspectBucket;
+
+    if (isWishOpen && wishStage.ready && (versionChanged || bucketChanged)) {
+      buildWishPoints(wishStage.version, aspectBucket, !versionChanged && bucketChanged);
     }
 
     const target = isWishOpen && wishStage.ready ? 1 : 0;
-    fadeRef.current = THREE.MathUtils.lerp(fadeRef.current, target, dt * 3.0);
+    fadeRef.current = THREE.MathUtils.lerp(fadeRef.current, target, Math.min(1, dt * 3.5));
     material.uniforms.uFade.value = fadeRef.current;
 
-    if (isWishOpen) {
-      clockRef.current += dt;
-      material.uniforms.uT.value = clockRef.current;
+    if (isWishOpen && startMsRef.current > 0) {
+      // Use real elapsed wall-clock seconds so the text finishes writing in ~2.5s on ALL devices (even low-FPS phones!)
+      material.uniforms.uT.value = (performance.now() - startMsRef.current) / 1000;
     }
     if (pointsRef.current) {
       pointsRef.current.visible = fadeRef.current > 0.01;

@@ -188,6 +188,9 @@ export function Fireworks() {
     // Decay firework flash shimmer on the girl
     wishStage.flashIntensity = Math.max(0, wishStage.flashIntensity - dt * 1.45);
 
+    const aspect = state.size.height > 0 ? state.size.width / state.size.height : 16 / 9;
+    const xSpreadScale = aspect < 0.92 ? 0.52 : aspect < 1.35 ? 0.78 : 1.0;
+
     let v = 0;
 
     for (let i = 0; i < SHELL_COUNT; i++) {
@@ -199,8 +202,8 @@ export function Fireworks() {
         initShell(sh, i, t, 0.15 + Math.random() * 0.65);
       }
 
-      const cx = baseX + fwd.x * sh.depth + right.x * sh.offsetRight;
-      const cz = baseZ + fwd.z * sh.depth + right.z * sh.offsetRight;
+      const cx = baseX + fwd.x * sh.depth + right.x * (sh.offsetRight * xSpreadScale);
+      const cz = baseZ + fwd.z * sh.depth + right.z * (sh.offsetRight * xSpreadScale);
 
       const isRising = elapsed >= 0 && elapsed < sh.riseDur;
       const isBursting = elapsed >= sh.riseDur && elapsed <= totalLife;

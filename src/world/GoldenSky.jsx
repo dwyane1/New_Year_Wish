@@ -14,6 +14,7 @@ const skyVertexShader = /* glsl */ `
 
 const skyFragmentShader = /* glsl */ `
   uniform vec3 uSunDir;
+  uniform vec3 uMoonDir;
   uniform float uTime;
   uniform float uNightMix;
   varying vec3 vWorldDir;
@@ -148,8 +149,8 @@ const skyFragmentShader = /* glsl */ `
       nightSky = mix(nHorizon, toLinear(vec3(0.08, 0.12, 0.24)), clamp(-dir.y * 5.0, 0.0, 1.0));
     }
 
-    // Place the full moon gracefully in the ahead-left sky so it's prominently framed above the flowers
-    vec3 moonDir = normalize(vec3(0.16, 0.24, 0.957));
+    // Moon direction adapts smoothly via uniform so it stays framed on both PC widescreen & portrait phones
+    vec3 moonDir = normalize(uMoonDir);
     float moonDot = clamp(dot(dir, moonDir), 0.0001, 1.0);
     vec2 moonXZ = vec2(moonDir.x, moonDir.z);
     float moonAzimuth = pow(
@@ -223,15 +224,43 @@ export function GoldenSky() {
   const uniforms = useMemo(
     () => ({
       uSunDir: { value: SUN_DIRECTION.clone() },
+      uMoonDir: { value: new THREE.Vector3(0.16, 0.24, 0.957).normalize() },
       uTime: sharedWindUniforms.uTime,
       uNightMix: sharedWindUniforms.uNightMix,
     }),
     []
   );
 
-  useFrame((state) => {
+  const moonTmpFwd = useMemo(() => new THREE.Vector3(), []);
+  const moonTmpRight = useMemo(() => new THREE.Vector3(), []);
+  const moonTmpTarget = useMemo(() => new THREE.Vector3(), []);
+
+  useFrame((state, delta) => {
+    const dt = Math.min(delta, 0.05);
     if (meshRef.current) {
       meshRef.current.position.copy(state.camera.position);
+    }
+    // Keep the full moon framed cleanly on EVERY screen size (portrait phone -> widescreen PC)
+    // by anchoring gently relative to the camera's forward direction when on portrait/narrow viewports.
+    const aspect = state.size.height > 0 ? state.size.width / state.size.height : 16 / 9;
+    if (aspect < 0.95) {
+      state.camera.getWorldDirection(moonTmpFwd);
+      moonTmpFwd.y = 0;
+      if (moonTmpFwd.lengthSq() > 1e-4) moonTmpFwd.normalize();
+      else moonTmpFwd.set(0, 0, 1);
+      moonTmpRight.set(-moonTmpFwd.z, 0, moonTmpFwd.x).normalize();
+      moonTmpTarget
+        .copy(moonTmpFwd)
+        .addScaledVector(moonTmpRight, -0.14)
+        .setY(0.45)
+        .normalize();
+      uniforms.uMoonDir.value.lerp(moonTmpTarget, dt * 6).normalize();
+    } else if (aspect < 1.35) {
+      moonTmpTarget.set(0.11, 0.27, 0.956).normalize();
+      uniforms.uMoonDir.value.lerp(moonTmpTarget, dt * 6).normalize();
+    } else {
+      moonTmpTarget.set(0.16, 0.24, 0.957).normalize();
+      uniforms.uMoonDir.value.lerp(moonTmpTarget, dt * 6).normalize();
     }
   });
 

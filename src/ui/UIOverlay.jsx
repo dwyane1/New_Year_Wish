@@ -4,6 +4,7 @@ import { gardenAudio, SONG_TITLE } from '../audio/AudioSynthesizer';
 import { QUALITY_PRESETS } from '../config/qualityPresets';
 import { FlowerCard } from './FlowerCard';
 import { LanternWishCard } from './LanternWishCard';
+import { useViewport } from '../hooks/useViewport';
 
 const QUALITY_ORDER = ['low', 'medium', 'high'];
 
@@ -21,6 +22,7 @@ export function UIOverlay() {
   const hoveredFlower = useGardenStore((s) => s.hoveredFlower);
   const selectedLantern = useGardenStore((s) => s.selectedLantern);
   const hoveredLantern = useGardenStore((s) => s.hoveredLantern);
+  const { isMobile, isCompact } = useViewport();
 
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [hintVisible, setHintVisible] = useState(true);
@@ -79,71 +81,130 @@ export function UIOverlay() {
       <div style={styles.topGradient} />
       <div style={styles.bottomGradient} />
 
-      {/* Minimal corner title */}
-      <header style={styles.header}>
-        <h1 style={styles.title}>Where flowers dream</h1>
-        <p style={styles.subtitle}>Enchanted Bloom Garden</p>
-      </header>
+      {/* Responsive top bar: title on left, utility pills gracefully wrapping on small phones */}
+      <div
+        style={{
+          ...styles.topBar,
+          padding: isCompact
+            ? 'calc(14px + env(safe-area-inset-top)) 14px 0'
+            : isMobile
+            ? 'calc(18px + env(safe-area-inset-top)) 20px 0'
+            : 'calc(24px + env(safe-area-inset-top)) 28px 0',
+          flexDirection: isCompact ? 'column' : 'row',
+          alignItems: isCompact ? 'flex-start' : 'flex-start',
+          gap: isCompact ? '10px' : '16px',
+        }}
+      >
+        <header style={styles.header}>
+          <h1
+            style={{
+              ...styles.title,
+              fontSize: isCompact ? '21px' : isMobile ? '23px' : '26px',
+            }}
+          >
+            Where flowers dream
+          </h1>
+          <p
+            style={{
+              ...styles.subtitle,
+              fontSize: isCompact ? '8.5px' : '10px',
+              letterSpacing: isCompact ? '1.8px' : '2.2px',
+            }}
+          >
+            Enchanted Bloom Garden
+          </p>
+        </header>
 
-      {/* Subtle top-right utility controls */}
-      <div style={styles.controls}>
-        <button
-          style={styles.pill}
-          onClick={toggleNightMode}
-          title={isNightMode ? 'Switch to golden hour' : 'Switch to moonlit night'}
-          aria-label="Toggle night mode"
+        <div
+          style={{
+            ...styles.controls,
+            gap: isCompact ? '6px' : '8px',
+            flexWrap: 'wrap',
+          }}
         >
-          <span style={styles.icon}>{isNightMode ? '☀' : '☾'}</span>
-          <span>{isNightMode ? 'Day' : 'Night'}</span>
-        </button>
+          <button
+            style={{
+              ...styles.pill,
+              height: isMobile ? '30px' : '32px',
+              padding: isCompact ? '0 10px' : '0 13px',
+              fontSize: isCompact ? '10.5px' : '11.5px',
+            }}
+            onClick={toggleNightMode}
+            title={isNightMode ? 'Switch to golden hour' : 'Switch to moonlit night'}
+            aria-label="Toggle night mode"
+          >
+            <span style={styles.icon}>{isNightMode ? '☀' : '☾'}</span>
+            <span>{isNightMode ? 'Day' : 'Night'}</span>
+          </button>
 
-        <button
-          style={styles.pill}
-          onClick={handleCycleQuality}
-          title="Switch rendering quality"
-          aria-label="Quality preset"
-        >
-          {QUALITY_PRESETS[qualityName]?.label || 'High'}
-        </button>
+          <button
+            style={{
+              ...styles.pill,
+              height: isMobile ? '30px' : '32px',
+              padding: isCompact ? '0 10px' : '0 13px',
+              fontSize: isCompact ? '10.5px' : '11.5px',
+            }}
+            onClick={handleCycleQuality}
+            title="Switch rendering quality"
+            aria-label="Quality preset"
+          >
+            {QUALITY_PRESETS[qualityName]?.label || 'High'}
+          </button>
 
-        <button
-          style={styles.pill}
-          onClick={toggleAudio}
-          title={hasSong ? `Toggle ${SONG_TITLE}` : 'Toggle garden ambience (add public/audio/those-eyes.mp3 for music)'}
-          aria-label={audioEnabled ? 'Mute sound' : 'Unmute sound'}
-        >
-          <span style={styles.icon}>{audioEnabled ? '♫' : '♪'}</span>
-          <span>{audioEnabled ? (hasSong ? 'Those Eyes' : 'Sound on') : 'Sound'}</span>
-        </button>
+          <button
+            style={{
+              ...styles.pill,
+              height: isMobile ? '30px' : '32px',
+              padding: isCompact ? '0 10px' : '0 13px',
+              fontSize: isCompact ? '10.5px' : '11.5px',
+            }}
+            onClick={toggleAudio}
+            title={hasSong ? `Toggle ${SONG_TITLE}` : 'Toggle garden ambience (add public/audio/those-eyes.mp3 for music)'}
+            aria-label={audioEnabled ? 'Mute sound' : 'Unmute sound'}
+          >
+            <span style={styles.icon}>{audioEnabled ? '♫' : '♪'}</span>
+            <span>{audioEnabled ? (hasSong ? (isCompact ? 'Song' : 'Those Eyes') : 'On') : 'Sound'}</span>
+          </button>
 
-        {!hasSong && (
-          <>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="audio/*"
-              onChange={handleSongFile}
-              style={{ display: 'none' }}
-            />
+          {!hasSong && (
+            <>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="audio/*"
+                onChange={handleSongFile}
+                style={{ display: 'none' }}
+              />
+              <button
+                style={{
+                  ...styles.iconBtn,
+                  width: isMobile ? '30px' : '32px',
+                  height: isMobile ? '30px' : '32px',
+                }}
+                onClick={() => fileInputRef.current?.click()}
+                title="Load local audio file (e.g. Those Eyes.mp3)"
+                aria-label="Load song"
+              >
+                +
+              </button>
+            </>
+          )}
+
+          {!isCompact && (
             <button
-              style={styles.iconBtn}
-              onClick={() => fileInputRef.current?.click()}
-              title="Load local audio file (e.g. Those Eyes.mp3)"
-              aria-label="Load song"
+              style={{
+                ...styles.iconBtn,
+                width: isMobile ? '30px' : '32px',
+                height: isMobile ? '30px' : '32px',
+              }}
+              onClick={handleToggleFullscreen}
+              title={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
+              aria-label="Toggle fullscreen"
             >
-              +
+              {isFullscreen ? '↙' : '↗'}
             </button>
-          </>
-        )}
-
-        <button
-          style={styles.iconBtn}
-          onClick={handleToggleFullscreen}
-          title={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
-          aria-label="Toggle fullscreen"
-        >
-          {isFullscreen ? '↙' : '↗'}
-        </button>
+          )}
+        </div>
       </div>
 
       {/* Delicate hover whisper for flowers or wish lanterns */}
@@ -176,18 +237,29 @@ export function UIOverlay() {
       <div
         style={{
           ...styles.hintWrap,
+          bottom: isMobile
+            ? 'calc(68px + env(safe-area-inset-bottom))'
+            : 'calc(74px + env(safe-area-inset-bottom))',
           opacity: hintVisible && !selectedFlower && !isWishOpen ? 0.84 : 0,
         }}
       >
-        <span style={styles.hint}>Scroll to wander · tap a flower</span>
+        <span style={{ ...styles.hint, fontSize: isCompact ? '11px' : '12px' }}>
+          {isMobile ? 'Swipe to wander · tap a flower' : 'Scroll to wander · tap a flower'}
+        </span>
       </div>
 
       {/* Centered "Open your wish" glowing pill button */}
       {!selectedFlower && !selectedLantern && (
-        <div style={styles.wishWrap}>
+        <div
+          style={{
+            ...styles.wishWrap,
+            bottom: 'calc(20px + env(safe-area-inset-bottom))',
+          }}
+        >
           <button
             style={{
               ...styles.wishBtn,
+              ...(isCompact ? { height: '36px', padding: '0 18px', fontSize: '16.5px' } : {}),
               ...(isWishOpen ? styles.wishBtnActive : {}),
             }}
             onClick={toggleWish}
@@ -201,8 +273,15 @@ export function UIOverlay() {
 
       {/* Subtle hint in wish mode so user knows lanterns are clickable */}
       {isWishOpen && !selectedLantern && !hoveredLantern && (
-        <div style={styles.lanternHintWrap}>
-          <span style={styles.lanternHint}>Click a floating lantern to read its wish</span>
+        <div
+          style={{
+            ...styles.lanternHintWrap,
+            bottom: 'calc(66px + env(safe-area-inset-bottom))',
+          }}
+        >
+          <span style={{ ...styles.lanternHint, fontSize: isCompact ? '10.5px' : '11px' }}>
+            {isMobile ? 'Tap a floating lantern to read its wish' : 'Click a floating lantern to read its wish'}
+          </span>
         </div>
       )}
 
@@ -239,12 +318,19 @@ const styles = {
     background: 'linear-gradient(0deg, rgba(28, 18, 12, 0.28) 0%, rgba(28, 18, 12, 0) 100%)',
     pointerEvents: 'none',
   },
-  header: {
+  topBar: {
     position: 'absolute',
-    top: '26px',
-    left: '30px',
+    top: 0,
+    left: 0,
+    right: 0,
+    display: 'flex',
+    justifyContent: 'space-between',
+    pointerEvents: 'none',
+  },
+  header: {
     color: '#fff8ee',
     textShadow: '0 2px 16px rgba(32, 18, 8, 0.38)',
+    flexShrink: 0,
   },
   title: {
     fontFamily: '"Cormorant Garamond", Georgia, serif',
@@ -262,12 +348,9 @@ const styles = {
     letterSpacing: '2.2px',
     textTransform: 'uppercase',
     opacity: 0.72,
-    marginTop: '5px',
+    marginTop: '4px',
   },
   controls: {
-    position: 'absolute',
-    top: '26px',
-    right: '28px',
     display: 'flex',
     alignItems: 'center',
     gap: '8px',
@@ -317,6 +400,7 @@ const styles = {
     transform: 'translateX(-50%)',
     transition: 'opacity 1.1s ease',
     pointerEvents: 'none',
+    whiteSpace: 'nowrap',
   },
   lanternHintWrap: {
     position: 'absolute',
@@ -324,6 +408,9 @@ const styles = {
     left: '50%',
     transform: 'translateX(-50%)',
     pointerEvents: 'none',
+    whiteSpace: 'nowrap',
+    maxWidth: '92vw',
+    textAlign: 'center',
   },
   lanternHint: {
     fontFamily: '"Plus Jakarta Sans", sans-serif',
