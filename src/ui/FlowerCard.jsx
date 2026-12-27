@@ -1,0 +1,119 @@
+import React from 'react';
+import { useGardenStore } from '../state/useGardenStore';
+
+export function FlowerCard() {
+  const selectedFlower = useGardenStore((s) => s.selectedFlower);
+  const setSelectedFlower = useGardenStore((s) => s.setSelectedFlower);
+
+  if (!selectedFlower) return null;
+
+  return (
+    <div
+      style={styles.backdrop}
+      onClick={() => setSelectedFlower(null)}
+      role="dialog"
+      aria-label={selectedFlower.species}
+    >
+      <div
+        style={styles.card}
+        onClick={(e) => {
+          e.stopPropagation();
+          setSelectedFlower(null);
+        }}
+      >
+        <div style={styles.swatchRow}>
+          <span
+            style={{
+              ...styles.swatch,
+              background: selectedFlower.color || '#f2a6c2',
+              boxShadow: `0 0 18px ${selectedFlower.color || '#f2a6c2'}88`,
+            }}
+          />
+          <span style={styles.kicker}>Wildflower</span>
+        </div>
+        <h2 style={styles.name}>{selectedFlower.species}</h2>
+        <p style={styles.latin}>{selectedFlower.latin}</p>
+        <p style={styles.note}>{selectedFlower.note}</p>
+        <span style={styles.dismiss}>Tap anywhere to return</span>
+      </div>
+    </div>
+  );
+}
+
+const styles = {
+  backdrop: {
+    position: 'absolute',
+    inset: 0,
+    display: 'flex',
+    alignItems: 'flex-end',
+    justifyContent: 'center',
+    padding: '0 24px 58px',
+    pointerEvents: 'auto',
+    cursor: 'pointer',
+  },
+  card: {
+    minWidth: '250px',
+    maxWidth: '340px',
+    padding: '18px 24px 16px',
+    borderRadius: '18px',
+    background: 'rgba(28, 20, 14, 0.48)',
+    backdropFilter: 'blur(14px)',
+    WebkitBackdropFilter: 'blur(14px)',
+    border: '1px solid rgba(255, 232, 202, 0.28)',
+    boxShadow: '0 16px 42px rgba(24, 14, 8, 0.32)',
+    color: '#fff8ef',
+    textAlign: 'center',
+    animation: 'fadeInUp 0.35s cubic-bezier(0.22, 1, 0.36, 1) forwards',
+  },
+  swatchRow: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: '8px',
+    marginBottom: '6px',
+  },
+  swatch: {
+    width: '10px',
+    height: '10px',
+    borderRadius: '50%',
+  },
+  kicker: {
+    fontFamily: '"Plus Jakarta Sans", sans-serif',
+    fontSize: '10px',
+    letterSpacing: '2px',
+    textTransform: 'uppercase',
+    opacity: 0.72,
+  },
+  name: {
+    fontFamily: '"Cormorant Garamond", Georgia, serif',
+    fontSize: '30px',
+    fontWeight: 500,
+    lineHeight: 1.08,
+    letterSpacing: '0.4px',
+    color: '#fffaf3',
+  },
+  latin: {
+    fontFamily: '"Cormorant Garamond", Georgia, serif',
+    fontStyle: 'italic',
+    fontSize: '15px',
+    opacity: 0.78,
+    marginTop: '2px',
+  },
+  note: {
+    fontFamily: '"Plus Jakarta Sans", sans-serif',
+    fontSize: '12.5px',
+    lineHeight: 1.5,
+    fontWeight: 300,
+    opacity: 0.88,
+    marginTop: '10px',
+  },
+  dismiss: {
+    display: 'inline-block',
+    marginTop: '12px',
+    fontFamily: '"Plus Jakarta Sans", sans-serif',
+    fontSize: '10.5px',
+    letterSpacing: '1.2px',
+    textTransform: 'uppercase',
+    color: '#ffdcb0',
+    opacity: 0.72,
+  },
+};
