@@ -362,12 +362,14 @@ export function SkyLanterns() {
   };
 
   const handleHoverLantern = (e, l) => {
+    if (e.pointerType === 'touch') return;
     e.stopPropagation();
     setHoveredLantern({ id: l.id, title: l.title });
     if (typeof document !== 'undefined') document.body.style.cursor = 'pointer';
   };
 
-  const handleHoverOut = () => {
+  const handleHoverOut = (e) => {
+    if (e.pointerType === 'touch') return;
     setHoveredLantern(null);
     if (typeof document !== 'undefined') document.body.style.cursor = 'default';
   };
@@ -381,25 +383,16 @@ export function SkyLanterns() {
             meshRefs.current[i] = el;
           }}
         >
-          {/* Rice-paper glowing lantern body with handwritten wish */}
-          <mesh
-            geometry={lanternGeo}
-            material={l.paperMat}
-            renderOrder={3}
-            onPointerDown={(e) => handleSelectLantern(e, l)}
-            onClick={(e) => handleSelectLantern(e, l)}
-            onPointerMove={(e) => handleHoverLantern(e, l)}
-            onPointerOut={handleHoverOut}
-          />
-          {/* Generous invisible hit sphere so clicking floating lanterns is effortless */}
+          {/* Rice-paper glowing lantern body with handwritten wish (hit-testing runs on cheap sphere below!) */}
+          <mesh geometry={lanternGeo} material={l.paperMat} renderOrder={3} />
+          {/* Lightweight generous hit sphere for instant lag-free mobile & desktop taps */}
           <mesh
             position={[0, 0.42, 0]}
             onPointerDown={(e) => handleSelectLantern(e, l)}
-            onClick={(e) => handleSelectLantern(e, l)}
             onPointerMove={(e) => handleHoverLantern(e, l)}
             onPointerOut={handleHoverOut}
           >
-            <sphereGeometry args={[0.46, 8, 8]} />
+            <sphereGeometry args={[0.62, 6, 6]} />
             <meshBasicMaterial transparent opacity={0} depthWrite={false} />
           </mesh>
           {/* Bottom bamboo ring */}

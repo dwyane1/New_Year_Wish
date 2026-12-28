@@ -58,7 +58,7 @@ export const useGardenStore = create((set) => ({
           }
     ),
 
-  audioEnabled: false,
+  audioEnabled: true,
   toggleAudio: () => set((state) => ({ audioEnabled: !state.audioEnabled })),
 
   selectedFlower: null,

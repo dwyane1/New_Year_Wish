@@ -27,7 +27,7 @@ import {
   SUN_OFFSET,
 } from './PathCurve';
 import { sharedWindUniforms } from '../shaders/windGLSL';
-import { getQualityPreset } from '../config/qualityPresets';
+import { getQualityPreset, isMobileDevice } from '../config/qualityPresets';
 import { useGardenStore } from '../state/useGardenStore';
 
 // Single frame clock & lighting driver so wind, sky, fog, moon/sun & lights transition seamlessly
@@ -128,9 +128,11 @@ export function GardenCanvas() {
   const bgRef = useRef();
   const dirTargetObj = useMemo(() => new THREE.Object3D(), []);
 
+  const maxDpr = isMobileDevice() ? Math.min(quality.dpr, 1.25) : quality.dpr;
+
   return (
     <Canvas
-      dpr={[1, quality.dpr]}
+      dpr={[1, maxDpr]}
       shadows={quality.shadows}
       gl={{
         antialias: true,

@@ -27,10 +27,14 @@ export function UIOverlay() {
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [hintVisible, setHintVisible] = useState(true);
   const [hasSong, setHasSong] = useState(false);
+  const [isPlaying, setIsPlaying] = useState(false);
   const fileInputRef = useRef(null);
 
   useEffect(() => {
-    return gardenAudio.subscribe((st) => setHasSong(st.hasSong));
+    return gardenAudio.subscribe((st) => {
+      setHasSong(st.hasSong);
+      setIsPlaying(st.isPlaying);
+    });
   }, []);
 
   useEffect(() => {
@@ -122,6 +126,22 @@ export function UIOverlay() {
             flexWrap: 'wrap',
           }}
         >
+          {/* Prominent top-bar "Open your wish" pill (never hidden by mobile bottom browser bars!) */}
+          <button
+            style={{
+              ...styles.wishBtn,
+              height: isMobile ? '30px' : '32px',
+              padding: isCompact ? '0 12px' : '0 15px',
+              fontSize: isCompact ? '13.5px' : '15px',
+              ...(isWishOpen ? styles.wishBtnActive : {}),
+            }}
+            onClick={toggleWish}
+            aria-label={isWishOpen ? 'Close your wish' : 'Open your wish'}
+          >
+            <span style={styles.wishSparkle}>{isWishOpen ? '×' : '✦'}</span>
+            <span>{isWishOpen ? 'Close wish' : 'Open your wish'}</span>
+          </button>
+
           <button
             style={{
               ...styles.pill,
@@ -159,11 +179,19 @@ export function UIOverlay() {
               fontSize: isCompact ? '10.5px' : '11.5px',
             }}
             onClick={toggleAudio}
-            title={hasSong ? `Toggle ${SONG_TITLE}` : 'Toggle garden ambience (add public/audio/those-eyes.mp3 for music)'}
+            title={hasSong ? `Toggle ${SONG_TITLE}` : 'Toggle music (add public/audio/those-eyes.mp3)'}
             aria-label={audioEnabled ? 'Mute sound' : 'Unmute sound'}
           >
-            <span style={styles.icon}>{audioEnabled ? '♫' : '♪'}</span>
-            <span>{audioEnabled ? (hasSong ? (isCompact ? 'Song' : 'Those Eyes') : 'On') : 'Sound'}</span>
+            <span style={styles.icon}>{audioEnabled && isPlaying ? '♫' : '♪'}</span>
+            <span>
+              {audioEnabled
+                ? hasSong
+                  ? isCompact
+                    ? 'Song'
+                    : 'Those Eyes'
+                  : 'Music'
+                : 'Muted'}
+            </span>
           </button>
 
           {!hasSong && (
@@ -237,9 +265,7 @@ export function UIOverlay() {
       <div
         style={{
           ...styles.hintWrap,
-          bottom: isMobile
-            ? 'calc(68px + env(safe-area-inset-bottom))'
-            : 'calc(74px + env(safe-area-inset-bottom))',
+          bottom: 'calc(28px + env(safe-area-inset-bottom))',
           opacity: hintVisible && !selectedFlower && !isWishOpen ? 0.84 : 0,
         }}
       >
@@ -248,35 +274,12 @@ export function UIOverlay() {
         </span>
       </div>
 
-      {/* Centered "Open your wish" glowing pill button */}
-      {!selectedFlower && !selectedLantern && (
-        <div
-          style={{
-            ...styles.wishWrap,
-            bottom: 'calc(20px + env(safe-area-inset-bottom))',
-          }}
-        >
-          <button
-            style={{
-              ...styles.wishBtn,
-              ...(isCompact ? { height: '36px', padding: '0 18px', fontSize: '16.5px' } : {}),
-              ...(isWishOpen ? styles.wishBtnActive : {}),
-            }}
-            onClick={toggleWish}
-            aria-label={isWishOpen ? 'Close your wish' : 'Open your wish'}
-          >
-            <span style={styles.wishSparkle}>{isWishOpen ? '×' : '✦'}</span>
-            <span>{isWishOpen ? 'Close wish' : 'Open your wish'}</span>
-          </button>
-        </div>
-      )}
-
       {/* Subtle hint in wish mode so user knows lanterns are clickable */}
       {isWishOpen && !selectedLantern && !hoveredLantern && (
         <div
           style={{
             ...styles.lanternHintWrap,
-            bottom: 'calc(66px + env(safe-area-inset-bottom))',
+            bottom: 'calc(28px + env(safe-area-inset-bottom))',
           }}
         >
           <span style={{ ...styles.lanternHint, fontSize: isCompact ? '10.5px' : '11px' }}>
@@ -431,29 +434,28 @@ const styles = {
   wishBtn: {
     display: 'inline-flex',
     alignItems: 'center',
-    gap: '8px',
-    height: '38px',
-    padding: '0 20px',
+    gap: '6px',
+    height: '32px',
+    padding: '0 15px',
     borderRadius: '999px',
-    border: '1px solid rgba(255, 224, 178, 0.52)',
-    background: 'rgba(34, 22, 18, 0.36)',
-    backdropFilter: 'blur(12px)',
-    WebkitBackdropFilter: 'blur(12px)',
+    border: '1px solid rgba(255, 224, 178, 0.58)',
+    background: 'rgba(34, 22, 18, 0.42)',
+    backdropFilter: 'blur(10px)',
+    WebkitBackdropFilter: 'blur(10px)',
     color: '#fff6e8',
     fontFamily: '"Cormorant Garamond", Georgia, serif',
-    fontSize: '18px',
+    fontSize: '15px',
     fontStyle: 'italic',
-    letterSpacing: '0.5px',
+    letterSpacing: '0.4px',
     cursor: 'pointer',
-    boxShadow: '0 6px 26px rgba(255, 198, 128, 0.22)',
-    transition: 'all 0.3s ease',
+    boxShadow: '0 4px 18px rgba(255, 198, 128, 0.22)',
+    transition: 'background 0.2s ease, border-color 0.2s ease',
     whiteSpace: 'nowrap',
   },
   wishBtnActive: {
-    border: '1px solid rgba(255, 196, 214, 0.42)',
-    background: 'rgba(20, 18, 36, 0.44)',
-    boxShadow: '0 4px 20px rgba(255, 152, 186, 0.2)',
-    fontSize: '15.5px',
+    border: '1px solid rgba(255, 196, 214, 0.48)',
+    background: 'rgba(24, 18, 36, 0.52)',
+    boxShadow: '0 4px 16px rgba(255, 152, 186, 0.2)',
   },
   wishSparkle: {
     fontStyle: 'normal',

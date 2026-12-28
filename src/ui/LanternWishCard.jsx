@@ -10,13 +10,13 @@ export function LanternWishCard() {
   return (
     <div
       style={styles.backdrop}
-      onClick={() => setSelectedLantern(null)}
+      onPointerDown={() => setSelectedLantern(null)}
       role="dialog"
       aria-label={selectedLantern.title}
     >
       <div
         style={styles.card}
-        onClick={(e) => {
+        onPointerDown={(e) => {
           e.stopPropagation();
           setSelectedLantern(null);
         }}
@@ -50,14 +50,14 @@ const styles = {
     width: 'min(92vw, 390px)',
     padding: '22px 24px 18px',
     borderRadius: '22px',
-    background: 'linear-gradient(180deg, rgba(44, 24, 18, 0.72) 0%, rgba(24, 18, 32, 0.76) 100%)',
-    backdropFilter: 'blur(16px)',
-    WebkitBackdropFilter: 'blur(16px)',
+    background: 'linear-gradient(180deg, rgba(44, 24, 18, 0.80) 0%, rgba(24, 18, 32, 0.84) 100%)',
+    backdropFilter: 'blur(10px)',
+    WebkitBackdropFilter: 'blur(10px)',
     border: '1px solid rgba(255, 206, 134, 0.42)',
     boxShadow: '0 20px 56px rgba(10, 6, 18, 0.55), 0 0 38px rgba(255, 178, 92, 0.16)',
     color: '#fff6e8',
     textAlign: 'center',
-    animation: 'fadeInUp 0.35s cubic-bezier(0.22, 1, 0.36, 1) forwards',
+    animation: 'fadeInUp 0.2s cubic-bezier(0.22, 1, 0.36, 1) forwards',
   },
   kickerRow: {
     display: 'inline-flex',

@@ -166,15 +166,8 @@ function SpeciesMesh({ data, petalMat, structMat, onSelect, onHoverChange }) {
   }, [data]);
 
   const handlePointerDown = (e) => {
-    e.stopPropagation();
-    const id = e.instanceId;
-    if (id !== undefined && data.items[id]) {
-      window.__lastFlowerSelectAt = performance.now();
-      onSelect(data.items[id]);
-    }
-  };
-
-  const handleClick = (e) => {
+    // Fast single-event response (no duplicate onClick lag on mobile!)
+    if (useGardenStore.getState().isWishOpen) return;
     e.stopPropagation();
     const id = e.instanceId;
     if (id !== undefined && data.items[id]) {
@@ -184,6 +177,8 @@ function SpeciesMesh({ data, petalMat, structMat, onSelect, onHoverChange }) {
   };
 
   const handlePointerMove = (e) => {
+    // Skip expensive hover raycasting on touch screens so mobile taps feel instantaneous
+    if (e.pointerType === 'touch' || useGardenStore.getState().isWishOpen) return;
     e.stopPropagation();
     const id = e.instanceId;
     if (id !== undefined && data.items[id]) {
@@ -191,7 +186,8 @@ function SpeciesMesh({ data, petalMat, structMat, onSelect, onHoverChange }) {
     }
   };
 
-  const handlePointerOut = () => {
+  const handlePointerOut = (e) => {
+    if (e.pointerType === 'touch') return;
     onHoverChange(null);
   };
 
@@ -201,7 +197,6 @@ function SpeciesMesh({ data, petalMat, structMat, onSelect, onHoverChange }) {
         ref={petalRef}
         args={[data.petalGeo, petalMat, data.count]}
         onPointerDown={handlePointerDown}
-        onClick={handleClick}
         onPointerMove={handlePointerMove}
         onPointerOut={handlePointerOut}
         frustumCulled={false}

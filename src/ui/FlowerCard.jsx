@@ -10,13 +10,13 @@ export function FlowerCard() {
   return (
     <div
       style={styles.backdrop}
-      onClick={() => setSelectedFlower(null)}
+      onPointerDown={() => setSelectedFlower(null)}
       role="dialog"
       aria-label={selectedFlower.species}
     >
       <div
         style={styles.card}
-        onClick={(e) => {
+        onPointerDown={(e) => {
           e.stopPropagation();
           setSelectedFlower(null);
         }}
@@ -55,14 +55,14 @@ const styles = {
     width: 'min(90vw, 340px)',
     padding: '18px 22px 16px',
     borderRadius: '18px',
-    background: 'rgba(28, 20, 14, 0.48)',
-    backdropFilter: 'blur(14px)',
-    WebkitBackdropFilter: 'blur(14px)',
+    background: 'rgba(28, 20, 14, 0.56)',
+    backdropFilter: 'blur(10px)',
+    WebkitBackdropFilter: 'blur(10px)',
     border: '1px solid rgba(255, 232, 202, 0.28)',
     boxShadow: '0 16px 42px rgba(24, 14, 8, 0.32)',
     color: '#fff8ef',
     textAlign: 'center',
-    animation: 'fadeInUp 0.35s cubic-bezier(0.22, 1, 0.36, 1) forwards',
+    animation: 'fadeInUp 0.2s cubic-bezier(0.22, 1, 0.36, 1) forwards',
   },
   swatchRow: {
     display: 'inline-flex',
