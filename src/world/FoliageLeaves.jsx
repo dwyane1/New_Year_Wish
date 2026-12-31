@@ -4,10 +4,9 @@ import {
   getDistanceToPath,
   getPathCenterX,
   getTerrainHeight,
-  PATH_LENGTH_Z,
+  GARDEN_END_Z,
+  VALLEY_END_Z,
   SUN_DIRECTION,
-  FOG_COLOR,
-  FOG_DENSITY,
 } from './PathCurve';
 import { createRNG, fbm2D, sanitizeNormals } from './mathUtils';
 import { windGLSL, safeColorGLSL, sharedWindUniforms } from '../shaders/windGLSL';
@@ -149,13 +148,19 @@ export function FoliageLeaves({ count = 5500 }) {
 
     while (placed < count && attempts < count * 4) {
       attempts++;
-      const z = rng() * (PATH_LENGTH_Z + 18) - 6;
+      const isValleyBank = rng() > 0.78;
+      const z = isValleyBank
+        ? GARDEN_END_Z - 6 + rng() * (VALLEY_END_Z - GARDEN_END_Z + 10)
+        : rng() * (GARDEN_END_Z + 12) - 6;
       const centerX = getPathCenterX(z);
       const side = rng() < 0.5 ? -1 : 1;
-      const spread = 0.52 + Math.pow(rng(), 1.4) * 18;
+      const spread = isValleyBank
+        ? 5.0 + Math.pow(rng(), 1.25) * 13
+        : 0.52 + Math.pow(rng(), 1.4) * 18;
       const x = centerX + side * spread;
 
-      if (getDistanceToPath(x, z) < 0.48) continue;
+      if (z > GARDEN_END_Z - 12 && Math.abs(x - centerX) < 4.9) continue;
+      if (z < GARDEN_END_Z && getDistanceToPath(x, z) < 0.48) continue;
 
       const patch = fbm2D(x * 0.12, z * 0.12, 2);
       if (patch < 0.25 && rng() < 0.5) continue;

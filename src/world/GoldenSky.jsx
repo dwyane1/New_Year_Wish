@@ -16,6 +16,7 @@ const skyFragmentShader = /* glsl */ `
   uniform vec3 uSunDir;
   uniform vec3 uMoonDir;
   uniform float uTime;
+  uniform float uSunsetMix;
   uniform float uNightMix;
   varying vec3 vWorldDir;
 
@@ -51,16 +52,13 @@ const skyFragmentShader = /* glsl */ `
     return v;
   }
 
-  // Crisp subtle twinkling starfield on a unit sphere direction
   vec3 starField(vec3 dir, float time) {
     float elev = clamp(dir.y, 0.0, 1.0);
     if (elev < 0.04) return vec3(0.0);
 
-    // Build two octaves of sparse sharp stars via spherical UV grid
     vec2 suv = vec2(atan(dir.x, dir.z) * 0.15915 + 0.5, asin(clamp(dir.y, -1.0, 1.0)) * 0.31831 + 0.5);
     vec3 col = vec3(0.0);
 
-    // Layer 1: finer sharp pinpoint stars
     vec2 g1 = suv * vec2(320.0, 160.0);
     vec2 id1 = floor(g1);
     vec2 f1 = fract(g1) - 0.5;
@@ -74,7 +72,6 @@ const skyFragmentShader = /* glsl */ `
       col += tint * star * (0.48 + 0.52 * hash(id1 + 91.2));
     }
 
-    // Layer 2: occasional brighter sentinel stars
     vec2 g2 = suv * vec2(140.0, 70.0);
     vec2 id2 = floor(g2);
     vec2 f2 = fract(g2) - 0.5;
@@ -88,8 +85,7 @@ const skyFragmentShader = /* glsl */ `
       col += tint * star * 1.1;
     }
 
-    float horizonFade = smoothstep(0.05, 0.24, elev);
-    return toLinear(col) * horizonFade;
+    return toLinear(col) * smoothstep(0.05, 0.24, elev);
   }
 
   void main() {
@@ -107,7 +103,7 @@ const skyFragmentShader = /* glsl */ `
       2.2
     );
 
-    // ==================== DAY: GOLDEN HOUR ====================
+    // ==================== ZONE 1: GOLDEN HOUR ====================
     vec3 dHorizon = toLinear(vec3(0.99, 0.72, 0.45));
     vec3 dLower   = toLinear(vec3(0.96, 0.58, 0.36));
     vec3 dMid     = toLinear(vec3(0.68, 0.61, 0.72));
@@ -118,7 +114,6 @@ const skyFragmentShader = /* glsl */ `
     daySky = mix(daySky, dMid, smoothstep(0.07, 0.24, elev));
     daySky = mix(daySky, dUpper, smoothstep(0.18, 0.44, elev));
     daySky = mix(daySky, dZenith, smoothstep(0.42, 0.92, elev));
-
     if (dir.y < 0.0) {
       daySky = mix(dHorizon, toLinear(vec3(0.84, 0.56, 0.34)), clamp(-dir.y * 5.0, 0.0, 1.0));
     }
@@ -135,7 +130,20 @@ const skyFragmentShader = /* glsl */ `
     daySky += toLinear(vec3(1.0, 0.91, 0.70)) * corona;
     daySky += toLinear(vec3(1.0, 0.96, 0.84)) * sunCore;
 
-    // ==================== NIGHT: MOONLIT TWILIGHT ====================
+    // ==================== ZONE 2: SUNSET MOUNTAIN VALLEY ====================
+    vec3 sHorizon = toLinear(vec3(1.0, 0.62, 0.34));
+    vec3 sLower   = toLinear(vec3(0.94, 0.42, 0.42));
+    vec3 sMid     = toLinear(vec3(0.58, 0.32, 0.52));
+    vec3 sZenith  = toLinear(vec3(0.24, 0.19, 0.42));
+
+    vec3 sunsetSky = mix(sHorizon, sLower, smoothstep(0.0, 0.14, elev));
+    sunsetSky = mix(sunsetSky, sMid, smoothstep(0.10, 0.32, elev));
+    sunsetSky = mix(sunsetSky, sZenith, smoothstep(0.26, 0.85, elev));
+    sunsetSky += toLinear(vec3(1.0, 0.74, 0.36)) * (pow(sunDot, 3.0) * 0.38 + pow(sunDot, 18.0) * 0.36);
+
+    vec3 warmSky = mix(daySky, sunsetSky, uSunsetMix);
+
+    // ==================== ZONE 3: MOONLIT NIGHT CLIFF ====================
     vec3 nHorizon = toLinear(vec3(0.17, 0.24, 0.42));
     vec3 nLower   = toLinear(vec3(0.11, 0.17, 0.35));
     vec3 nMid     = toLinear(vec3(0.06, 0.10, 0.25));
@@ -144,12 +152,10 @@ const skyFragmentShader = /* glsl */ `
     vec3 nightSky = mix(nHorizon, nLower, smoothstep(0.0, 0.14, elev));
     nightSky = mix(nightSky, nMid, smoothstep(0.10, 0.32, elev));
     nightSky = mix(nightSky, nZenith, smoothstep(0.28, 0.88, elev));
-
     if (dir.y < 0.0) {
       nightSky = mix(nHorizon, toLinear(vec3(0.08, 0.12, 0.24)), clamp(-dir.y * 5.0, 0.0, 1.0));
     }
 
-    // Moon direction adapts smoothly via uniform so it stays framed on both PC widescreen & portrait phones
     vec3 moonDir = normalize(uMoonDir);
     float moonDot = clamp(dot(dir, moonDir), 0.0001, 1.0);
     vec2 moonXZ = vec2(moonDir.x, moonDir.z);
@@ -158,7 +164,6 @@ const skyFragmentShader = /* glsl */ `
       2.2
     );
 
-    // Soft silver-blue moonlight scattering near the moon ahead-left
     float moonScatter = pow(moonDot, 4.0) * 0.16 * (1.0 - elev * 0.35);
     float moonHalo = pow(moonDot, 26.0) * 0.22 + pow(moonDot, 110.0) * 0.18;
     float nightBand = exp(-elev * 9.0) * (0.12 + 0.22 * moonAzimuth);
@@ -167,7 +172,6 @@ const skyFragmentShader = /* glsl */ `
     nightSky += toLinear(vec3(0.62, 0.74, 0.96)) * nightBand * 0.30;
     nightSky += toLinear(vec3(0.76, 0.85, 1.0)) * moonHalo;
 
-    // Prominent luminous full moon with clearly readable maria crater shading
     float moonDisc = smoothstep(0.9964, 0.9970, moonDot);
     if (moonDisc > 0.001) {
       vec3 upRef = vec3(0.0, 1.0, 0.0);
@@ -182,36 +186,30 @@ const skyFragmentShader = /* glsl */ `
       nightSky = mix(nightSky, moonCol, moonDisc);
     }
 
-    // Subtle twinkling stars (masked behind the moon disc)
-    vec3 stars = starField(dir, uTime) * (1.0 - moonDisc);
-    nightSky += stars;
+    nightSky += starField(dir, uTime) * (1.0 - moonDisc);
 
-    // ==================== CLOUDS & HORIZON MIST ====================
-    vec3 sky = mix(daySky, nightSky, uNightMix);
+    // Blend seamlessly across Golden Hour -> Sunset Valley -> Moonlit Cliff!
+    vec3 sky = mix(warmSky, nightSky, uNightMix);
 
     if (dir.y > 0.03) {
       vec2 cloudUV = dir.xz / (dir.y + 0.24) * 1.1 + vec2(uTime * 0.0035, -uTime * 0.0018);
       float c = fbm(cloudUV * vec2(1.0, 1.8));
       float cloudMask = smoothstep(0.50, 0.78, c) * smoothstep(0.03, 0.20, dir.y) * smoothstep(0.92, 0.35, dir.y);
 
-      vec3 dayCloud = mix(
-        toLinear(vec3(0.99, 0.84, 0.72)),
-        toLinear(vec3(1.0, 0.94, 0.80)),
-        pow(sunDot, 2.5)
-      );
-      vec3 nightCloud = mix(
-        toLinear(vec3(0.14, 0.21, 0.38)),
-        toLinear(vec3(0.46, 0.58, 0.82)),
-        pow(sunDot, 3.0)
-      );
-      vec3 cloudColor = mix(dayCloud, nightCloud, uNightMix);
-      float cloudOpacity = mix(0.34, 0.26, uNightMix);
-      sky = mix(sky, cloudColor, cloudMask * cloudOpacity);
+      vec3 dayCloud = mix(toLinear(vec3(0.99, 0.84, 0.72)), toLinear(vec3(1.0, 0.94, 0.80)), pow(sunDot, 2.5));
+      vec3 sunsetCloud = mix(toLinear(vec3(0.95, 0.58, 0.52)), toLinear(vec3(1.0, 0.82, 0.52)), pow(sunDot, 2.2));
+      vec3 nightCloud = mix(toLinear(vec3(0.14, 0.21, 0.38)), toLinear(vec3(0.46, 0.58, 0.82)), pow(moonDot, 3.0));
+      vec3 cloudColor = mix(mix(dayCloud, sunsetCloud, uSunsetMix), nightCloud, uNightMix);
+      sky = mix(sky, cloudColor, cloudMask * mix(0.34, 0.24, uNightMix));
     }
 
     float mist = exp(-abs(dir.y) * 18.0);
-    vec3 mistColor = mix(toLinear(vec3(0.94, 0.70, 0.49)), toLinear(vec3(0.16, 0.23, 0.42)), uNightMix);
-    sky = mix(sky, mistColor, mist * mix(0.48, 0.54, uNightMix));
+    vec3 mistCol = mix(
+      mix(toLinear(vec3(0.94, 0.70, 0.49)), toLinear(vec3(0.86, 0.49, 0.48)), uSunsetMix),
+      toLinear(vec3(0.16, 0.23, 0.42)),
+      uNightMix
+    );
+    sky = mix(sky, mistCol, mist * mix(0.48, 0.54, uNightMix));
 
     sky = safeColor(sky, mix(dHorizon, nHorizon, uNightMix));
     gl_FragColor = vec4(sky, 1.0);
@@ -220,28 +218,26 @@ const skyFragmentShader = /* glsl */ `
 
 export function GoldenSky() {
   const meshRef = useRef();
+  const moonTmpFwd = useMemo(() => new THREE.Vector3(), []);
+  const moonTmpRight = useMemo(() => new THREE.Vector3(), []);
+  const moonTmpTarget = useMemo(() => new THREE.Vector3(), []);
 
   const uniforms = useMemo(
     () => ({
       uSunDir: { value: SUN_DIRECTION.clone() },
       uMoonDir: { value: new THREE.Vector3(0.16, 0.24, 0.957).normalize() },
       uTime: sharedWindUniforms.uTime,
+      uSunsetMix: sharedWindUniforms.uSunsetMix,
       uNightMix: sharedWindUniforms.uNightMix,
     }),
     []
   );
-
-  const moonTmpFwd = useMemo(() => new THREE.Vector3(), []);
-  const moonTmpRight = useMemo(() => new THREE.Vector3(), []);
-  const moonTmpTarget = useMemo(() => new THREE.Vector3(), []);
 
   useFrame((state, delta) => {
     const dt = Math.min(delta, 0.05);
     if (meshRef.current) {
       meshRef.current.position.copy(state.camera.position);
     }
-    // Keep the full moon framed cleanly on EVERY screen size (portrait phone -> widescreen PC)
-    // by anchoring gently relative to the camera's forward direction when on portrait/narrow viewports.
     const aspect = state.size.height > 0 ? state.size.width / state.size.height : 16 / 9;
     if (aspect < 0.95) {
       state.camera.getWorldDirection(moonTmpFwd);
@@ -266,7 +262,7 @@ export function GoldenSky() {
 
   return (
     <mesh ref={meshRef} frustumCulled={false} renderOrder={-10} name="golden-sky">
-      <sphereGeometry args={[480, 48, 32]} />
+      <sphereGeometry args={[520, 48, 32]} />
       <shaderMaterial
         vertexShader={skyVertexShader}
         fragmentShader={skyFragmentShader}

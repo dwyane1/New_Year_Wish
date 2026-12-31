@@ -1,459 +1,532 @@
+// High-craft procedural 3D flower models (11 species, individual curved petals,
+// sculpted calyxes/stems/leaves, inspired by her-garden/src/flowers/geometry.js).
+// Attributes: aK (0 root .. 1 head for wind bend), aPetal (1 on petals for tinting),
+//             color (linear vertex color), normal (NaN-sanitized).
 import * as THREE from 'three';
-import { sanitizeNormals } from '../world/mathUtils';
 
+const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
+const HEAD = 1.6; // storybook generous blooms
+
+class Builder {
+  constructor(height) {
+    this.H = height;
+    this.pos = [];
+    this.col = [];
+    this.k = [];
+    this.pet = [];
+    this.idx = [];
+  }
+
+  vert(p, c, petal) {
+    this.pos.push(p.x, p.y, p.z);
+    this.col.push(c.r, c.g, c.b);
+    this.k.push(Math.max(0, Math.min(1.2, p.y / Math.max(0.1, this.H))));
+    this.pet.push(petal ? 1 : 0);
+    return this.pos.length / 3 - 1;
+  }
+
+  grid(nu, nv, f, color, petal = false) {
+    const base = this.pos.length / 3;
+    for (let i = 0; i <= nu; i++) {
+      for (let j = 0; j <= nv; j++) {
+        this.vert(f(i / nu, j / nv), color(i / nu, j / nv), petal);
+      }
+    }
+    for (let i = 0; i < nu; i++) {
+      for (let j = 0; j < nv; j++) {
+        const a = base + i * (nv + 1) + j;
+        const b = a + nv + 1;
+        this.idx.push(a, b, a + 1, b, b + 1, a + 1);
+      }
+    }
+  }
+
+  tube(curve, r0, r1, color, radial = 5, segs = 6) {
+    const frames = curve.computeFrenetFrames(segs, false);
+    this.grid(
+      segs,
+      radial,
+      (u, v) => {
+        const i = Math.round(u * segs);
+        const p = curve.getPointAt(u);
+        const a = v * Math.PI * 2;
+        const r = r0 + (r1 - r0) * u;
+        return p
+          .addScaledVector(frames.normals[i], Math.cos(a) * r)
+          .addScaledVector(frames.binormals[i], Math.sin(a) * r);
+      },
+      (u) => color.clone().multiplyScalar(0.75 + 0.35 * u)
+    );
+  }
+
+  leaf(base, dir, len, wid, color, fold = 0.35, droop = 0.4) {
+    const d = dir.clone().normalize();
+    const side = d.clone().cross(V(0, 1, 0)).normalize();
+    if (side.lengthSq() < 0.1) side.set(1, 0, 0);
+    const up = side.clone().cross(d).normalize();
+    this.grid(5, 4, (u, v) => {
+      const s = v * 2 - 1;
+      const w = wid * Math.pow(Math.sin(Math.PI * Math.pow(u, 0.7)), 0.9);
+      return base
+        .clone()
+        .addScaledVector(d, u * len)
+        .addScaledVector(side, s * w)
+        .addScaledVector(up, Math.abs(s) * w * fold - droop * u * u * len);
+    }, (u, v) => color.clone().multiplyScalar(0.7 + 0.45 * u * (1 - Math.abs(v * 2 - 1) * 0.3)));
+  }
+
+  petal(
+    c,
+    theta,
+    tilt,
+    len,
+    wid,
+    color,
+    { cup = 0.3, curl = 0, shape, notch = 0, segU = 4, segV = 3, dark = 0.55, lift = 0 } = {}
+  ) {
+    len *= HEAD;
+    wid *= HEAD;
+    lift *= HEAD;
+    const radial = V(Math.cos(theta), 0, Math.sin(theta));
+    const side = V(-Math.sin(theta), 0, Math.cos(theta));
+    const sh = shape || ((u) => Math.sin(Math.PI * Math.pow(u, 0.75)));
+    this.grid(
+      segU,
+      segV,
+      (u, v) => {
+        const s = v * 2 - 1;
+        const a = tilt + curl * u;
+        const dirU = radial.clone().multiplyScalar(Math.cos(a)).add(V(0, Math.sin(a), 0));
+        const nrm = radial.clone().multiplyScalar(-Math.sin(a)).add(V(0, Math.cos(a), 0));
+        let L = u * len;
+        if (notch) L -= notch * len * (1 - Math.abs(s)) * Math.pow(u, 6);
+        const w = wid * sh(u);
+        return c
+          .clone()
+          .addScaledVector(dirU, L)
+          .addScaledVector(side, s * w)
+          .addScaledVector(nrm, cup * w * s * s + lift * u);
+      },
+      (u, v) =>
+        color
+          .clone()
+          .multiplyScalar(dark + (1.12 - dark) * Math.pow(u, 0.7) - 0.08 * Math.abs(v * 2 - 1)),
+      true
+    );
+  }
+
+  dome(c, r, h, color, seg = 6, petal = false) {
+    r *= HEAD;
+    h *= HEAD;
+    this.grid(
+      seg,
+      seg * 2,
+      (u, v) => {
+        const th = u * Math.PI * 0.5;
+        const ph = v * Math.PI * 2;
+        return c
+          .clone()
+          .add(V(Math.sin(th) * Math.cos(ph) * r, Math.cos(th) * h, Math.sin(th) * Math.sin(ph) * r));
+      },
+      (u) => color.clone().multiplyScalar(1.05 - 0.35 * u),
+      petal
+    );
+  }
+
+  blob(c, rx, ry, rz, color, petal = false, seg = 4) {
+    rx *= HEAD;
+    ry *= HEAD;
+    rz *= HEAD;
+    this.grid(
+      seg,
+      seg + 1,
+      (u, v) => {
+        const th = u * Math.PI;
+        const ph = v * Math.PI * 2;
+        return c
+          .clone()
+          .add(V(Math.sin(th) * Math.cos(ph) * rx, Math.cos(th) * ry, Math.sin(th) * Math.sin(ph) * rz));
+      },
+      (u) => color.clone().multiplyScalar(1.1 - 0.4 * u),
+      petal
+    );
+  }
+
+  build() {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3));
+    g.setAttribute('aK', new THREE.Float32BufferAttribute(this.k, 1));
+    g.setAttribute('aPetal', new THREE.Float32BufferAttribute(this.pet, 1));
+    g.setIndex(this.idx);
+    g.computeVertexNormals();
+    // Sanitize degenerate normals so normalize(0) never creates NaN under bloom
+    const n = g.attributes.normal.array;
+    for (let i = 0; i < n.length; i += 3) {
+      const l = Math.hypot(n[i], n[i + 1], n[i + 2]);
+      if (!(l > 1e-4)) {
+        n[i] = 0;
+        n[i + 1] = 1;
+        n[i + 2] = 0;
+      }
+    }
+    g.computeBoundingSphere();
+    return g;
+  }
+}
+
+const C = (h) => new THREE.Color(h);
+const STEM = C('#4c8a2f');
+const LEAF = C('#3f8a2c');
+const stemCurve = (h, bx = 0.04, bz = 0.02) =>
+  new THREE.CatmullRomCurve3([V(0, 0, 0), V(bx * 0.4, h * 0.35, bz * 0.3), V(bx, h * 0.7, bz), V(bx * 0.6, h, bz * 0.5)]);
+const top = (h, bx = 0.04, bz = 0.02) => V(bx * 0.6, h, bz * 0.5);
+
+// 9 lush sculpted 3D species (Poppies & Cosmos are rendered as REAL botanical photographs in PhotoFlowers.jsx!)
 export const FLOWER_SPECIES = [
   {
-    id: 'cosmos',
-    name: 'Garden Cosmos',
-    latin: 'Cosmos bipinnatus',
-    note: 'Paper-light petals drifting softly through golden air.',
-    palette: ['#f28aa7', '#f7b2be', '#f07167', '#fad2e1', '#f7a072', '#fff1f3'],
-    height: 0.92,
-    headOffset: 0.92,
-    noiseOffset: [1.3, 4.7],
-    noiseScale: 0.08,
-    threshold: 0.42,
-    densityWeight: 1.35,
-  },
-  {
-    id: 'poppy',
-    name: 'Field Poppy',
-    latin: 'Papaver rhoeas',
-    note: 'Silky scarlet cups catching every low amber sunbeam.',
-    palette: ['#e0473b', '#ec6244', '#d6333c', '#f27850', '#c9382e'],
-    height: 0.72,
-    headOffset: 0.72,
-    noiseOffset: [12.4, 2.1],
-    noiseScale: 0.09,
-    threshold: 0.45,
-    densityWeight: 1.15,
-  },
-  {
-    id: 'daisy',
-    name: 'Meadow Daisy',
-    latin: 'Leucanthemum vulgare',
-    note: 'Sun-faced ivory rays nodding in quiet morning rhythm.',
-    palette: ['#fffdf5', '#f9f5e6', '#f4efe0', '#fef7d9'],
-    height: 0.58,
-    headOffset: 0.58,
-    noiseOffset: [7.8, 19.3],
-    noiseScale: 0.095,
-    threshold: 0.42,
-    densityWeight: 1.25,
+    id: 'rose',
+    name: 'Garden Rose',
+    latin: 'Rosa × centifolia',
+    note: 'Layered velvet petals opening softly in the amber light.',
+    palette: ['#f27da2', '#ffc6d9', '#f79ab8', '#ffdce7', '#eb658f'],
+    height: 0.85,
+    headOffset: 0.85,
+    scale: [0.88, 1.18],
+    noiseOffset: [4.2, 11.7],
+    noiseScale: 0.13,
+    weight: 0.82,
+    build() {
+      const h = 0.85;
+      const b = new Builder(h);
+      const c = top(h, 0.03, 0.03);
+      b.tube(stemCurve(h, 0.03, 0.03), 0.014, 0.011, C('#3f7a2a'));
+      for (const [y, a] of [[0.3, 0.4], [0.5, 2.6], [0.66, 4.4]]) {
+        b.leaf(V(0.01, y, 0), V(Math.cos(a), 0.45, Math.sin(a)), 0.13, 0.045, C('#2f6e26'), 0.2, 0.25);
+      }
+      for (let i = 0; i < 5; i++) {
+        b.petal(c.clone().add(V(0, -0.05, 0)), i * 1.257 + 0.3, -0.25, 0.06, 0.02, C('#3f7a2a'), { cup: 0.2, dark: 0.8, segU: 2, segV: 2 });
+      }
+      const pink = C('#f07a9e');
+      const rings = [
+        [3, 1.35, 0.05, 0.05, 0.03],
+        [5, 1.05, 0.07, 0.06, 0.015],
+        [6, 0.7, 0.09, 0.075, 0.0],
+        [7, 0.35, 0.105, 0.085, -0.012],
+      ];
+      rings.forEach(([n, tilt, len, wid, dy], r) => {
+        for (let i = 0; i < n; i++) {
+          b.petal(c.clone().add(V(0, dy, 0)), (i / n) * Math.PI * 2 + r * 0.7, tilt, len, wid, pink, {
+            cup: 0.9 - r * 0.12,
+            curl: -0.3 + r * 0.25,
+            dark: 0.5 + r * 0.06,
+            segU: 4,
+            segV: 3,
+            shape: (u) => Math.sqrt(Math.max(0, 1 - Math.pow(2 * u - 1, 2))),
+          });
+        }
+      });
+      return b.build();
+    },
   },
   {
     id: 'lavender',
     name: 'Wild Lavender',
     latin: 'Lavandula angustifolia',
     note: 'Fragrant violet spires swaying together like waves.',
-    palette: ['#8b68c9', '#9f7ee0', '#7a58b8', '#b091ea', '#6e52a8'],
-    height: 0.88,
-    headOffset: 0.78,
+    palette: ['#8d6ad6', '#e8dcff', '#a888eb', '#7957c4'],
+    height: 1.0,
+    headOffset: 0.92,
+    scale: [0.92, 1.28],
     noiseOffset: [23.1, 9.6],
-    noiseScale: 0.075,
-    threshold: 0.44,
-    densityWeight: 1.35,
+    noiseScale: 0.12,
+    weight: 1.15,
+    build() {
+      const h = 1.0;
+      const b = new Builder(h);
+      const purple = C('#8566d0');
+      [
+        [0, 0, 1.0],
+        [0.06, 0.04, 0.88],
+        [-0.05, 0.05, 0.93],
+        [0.02, -0.06, 0.82],
+      ].forEach(([dx, dz, sc]) => {
+        const hh = h * sc;
+        const curve = new THREE.CatmullRomCurve3([V(0, 0, 0), V(dx * 0.6, hh * 0.45, dz * 0.6), V(dx, hh, dz)]);
+        b.tube(curve, 0.005, 0.0035, C('#6f8f5a'), 4, 5);
+        const start = 0.6;
+        b.grid(
+          14,
+          7,
+          (u, v) => {
+            const t = start + (1 - start) * u;
+            const p = curve.getPointAt(Math.min(t, 0.999));
+            const whorl = 0.65 + 0.35 * Math.abs(Math.sin(u * Math.PI * 6.5));
+            const r = 0.013 * (1 - 0.55 * u) * whorl * 1.6;
+            const a = v * Math.PI * 2;
+            return p.add(V(Math.cos(a) * r, 0, Math.sin(a) * r));
+          },
+          (u) => purple.clone().multiplyScalar(0.6 + 0.5 * Math.abs(Math.sin(u * Math.PI * 6.5)) + 0.15 * u),
+          true
+        );
+      });
+      for (let i = 0; i < 6; i++) {
+        b.leaf(V(0, 0.02, 0), V(Math.cos(i), 1.2, Math.sin(i)), 0.2, 0.01, C('#8aa87a'), 0.2, 0.3);
+      }
+      return b.build();
+    },
+  },
+  {
+    id: 'daisy',
+    name: 'Oxeye Daisy',
+    latin: 'Leucanthemum vulgare',
+    note: 'Sun-faced ivory rays nodding in quiet golden rhythm.',
+    palette: ['#ffffff', '#fffdf2', '#f7f3e4'],
+    height: 0.62,
+    headOffset: 0.62,
+    scale: [0.78, 1.15],
+    noiseOffset: [7.8, 19.3],
+    noiseScale: 0.13,
+    weight: 1.1,
+    build() {
+      const h = 0.62;
+      const b = new Builder(h);
+      const c = top(h, 0.03, 0.01);
+      b.tube(stemCurve(h, 0.03, 0.01), 0.008, 0.006, STEM);
+      b.leaf(V(0, 0.03, 0), V(1, 0.4, 0.3), 0.14, 0.03, LEAF);
+      b.leaf(V(0, 0.03, 0), V(-0.7, 0.4, -0.5), 0.13, 0.03, LEAF);
+      for (let i = 0; i < 18; i++) {
+        b.petal(c, (i / 18) * Math.PI * 2, 0.12, 0.085, 0.016, C('#fbfbf4'), {
+          cup: 0.25,
+          curl: -0.25,
+          dark: 0.85,
+          segU: 3,
+          segV: 2,
+        });
+      }
+      b.dome(c.clone().add(V(0, 0.004, 0)), 0.032, 0.02, C('#f2c21b'));
+      return b.build();
+    },
+  },
+  {
+    id: 'cornflower',
+    name: 'Cornflower',
+    latin: 'Centaurea cyanus',
+    note: 'Star-cut sapphire blossoms woven through the warm meadow.',
+    palette: ['#ffffff', '#c9d6ff', '#e0e6ff', '#9ab4ff'],
+    height: 0.78,
+    headOffset: 0.78,
+    scale: [0.82, 1.18],
+    noiseOffset: [34.2, 6.9],
+    noiseScale: 0.13,
+    weight: 0.85,
+    build() {
+      const h = 0.78;
+      const b = new Builder(h);
+      const c = top(h, 0.04, 0.03);
+      const blue = C('#3f68e0');
+      b.tube(stemCurve(h, 0.04, 0.03), 0.007, 0.005, C('#6f9a5a'));
+      b.leaf(V(0, 0.2, 0), V(1, 0.9, 0), 0.16, 0.012, C('#7aa070'), 0.2, 0.2);
+      b.leaf(V(0, 0.35, 0), V(-1, 0.9, 0.3), 0.14, 0.01, C('#7aa070'), 0.2, 0.2);
+      b.blob(c.clone().add(V(0, -0.02, 0)), 0.02, 0.025, 0.02, C('#5a7a4a'));
+      for (let i = 0; i < 11; i++) {
+        b.petal(c, (i / 11) * Math.PI * 2, 0.45, 0.06, 0.022, blue, {
+          cup: -0.2,
+          curl: -0.4,
+          dark: 0.6,
+          notch: 0.25,
+          shape: (u) => 0.35 + 0.65 * u,
+        });
+      }
+      for (let i = 0; i < 7; i++) {
+        b.petal(c.clone().add(V(0, 0.01, 0)), (i / 7) * Math.PI * 2 + 0.3, 1.2, 0.03, 0.01, C('#4a2a8a'), {
+          cup: 0.2,
+          dark: 0.7,
+          segU: 2,
+          segV: 2,
+        });
+      }
+      return b.build();
+    },
+  },
+  {
+    id: 'tulip',
+    name: 'Garden Tulip',
+    latin: 'Tulipa gesneriana',
+    note: 'Luminous chalice petals glowing softly against the breeze.',
+    palette: ['#ffffff', '#fff4e0', '#ff9cb8', '#ff6474', '#ffe36a'],
+    height: 0.72,
+    headOffset: 0.72,
+    scale: [0.85, 1.18],
+    noiseOffset: [16.8, 33.9],
+    noiseScale: 0.13,
+    weight: 0.85,
+    build() {
+      const h = 0.72;
+      const b = new Builder(h);
+      const c = top(h, 0.01, 0.0);
+      const petal = C('#f7f3ee');
+      b.tube(stemCurve(h, 0.01, 0.0), 0.011, 0.009, C('#5d9a44'));
+      b.leaf(V(0, 0.02, 0), V(0.6, 1.4, 0.1), 0.36, 0.05, C('#6aa65a'), 0.6, 0.15);
+      b.leaf(V(0, 0.02, 0), V(-0.6, 1.2, -0.3), 0.32, 0.05, C('#6aa65a'), 0.6, 0.2);
+      for (let i = 0; i < 6; i++) {
+        b.petal(c.clone().add(V(0, -0.01, 0)), (i / 6) * Math.PI * 2 + (i % 2) * 0.3, 1.32 - (i % 2) * 0.08, 0.15, 0.065, petal, {
+          cup: 0.9,
+          curl: -0.25,
+          dark: 0.55,
+          segU: 5,
+          segV: 4,
+          shape: (u) => Math.pow(Math.sin(Math.PI * Math.pow(u, 0.8)), 0.6),
+        });
+      }
+      return b.build();
+    },
+  },
+  {
+    id: 'marigold',
+    name: 'Marigold',
+    latin: 'Tagetes erecta',
+    note: 'Sun-warmed ruffled golden pompoms bright as lanterns.',
+    palette: ['#ffffff', '#ffe6b0', '#ffd090'],
+    height: 0.55,
+    headOffset: 0.55,
+    scale: [0.82, 1.15],
+    noiseOffset: [62.1, 14.3],
+    noiseScale: 0.13,
+    weight: 0.85,
+    build() {
+      const h = 0.55;
+      const b = new Builder(h);
+      const c = top(h, 0.02, 0.02);
+      const orange = C('#f4921a');
+      b.tube(stemCurve(h, 0.02, 0.02), 0.012, 0.009, C('#3f7a2a'));
+      for (let i = 0; i < 5; i++) {
+        b.leaf(V(0, 0.08 + i * 0.07, 0), V(Math.cos(i * 2.2), 0.5, Math.sin(i * 2.2)), 0.12, 0.03, C('#2f6a24'), 0.3, 0.3);
+      }
+      for (let r = 0; r < 4; r++) {
+        const n = 13 - r * 2;
+        for (let i = 0; i < n; i++) {
+          b.petal(c.clone().add(V(0, r * 0.012, 0)), (i / n) * Math.PI * 2 + r * 0.4, 0.15 + r * 0.38, 0.065 - r * 0.009, 0.03, orange, {
+            cup: 0.5,
+            curl: 0.2,
+            notch: 0.15,
+            dark: 0.55 + r * 0.08,
+            segU: 3,
+            segV: 2,
+          });
+        }
+      }
+      b.dome(c.clone().add(V(0, 0.04, 0)), 0.02, 0.012, C('#e07a10'));
+      return b.build();
+    },
   },
   {
     id: 'sunflower',
     name: 'Golden Sunflower',
     latin: 'Helianthus annuus',
     note: 'Warm radiant halos turning gently toward the evening glow.',
-    palette: ['#ffb703', '#f9a825', '#ffc93c', '#f4a226'],
-    height: 1.26,
-    headOffset: 1.24,
+    palette: ['#ffffff', '#ffe6a0', '#ffd966'],
+    height: 1.45,
+    headOffset: 1.42,
+    scale: [0.88, 1.15],
     noiseOffset: [31.5, 14.2],
-    noiseScale: 0.065,
-    threshold: 0.52,
-    densityWeight: 0.72,
+    noiseScale: 0.12,
+    weight: 0.62,
+    build() {
+      const h = 1.45;
+      const b = new Builder(h);
+      const curve = new THREE.CatmullRomCurve3([V(0, 0, 0), V(0.03, h * 0.5, 0.02), V(0.06, h * 0.9, 0.06), V(0.05, h, 0.12)]);
+      b.tube(curve, 0.022, 0.016, C('#4f8a2c'), 6, 7);
+      for (const [y, a] of [[0.35, 0.3], [0.55, 2.5], [0.75, 4.6], [0.95, 1.4]]) {
+        b.leaf(V(0.02, y, 0.01), V(Math.cos(a), 0.35, Math.sin(a)), 0.26, 0.1, C('#3f7f2a'), 0.25, 0.35);
+      }
+      const c = V(0.05, h, 0.14);
+      const face = (p) => p.clone().sub(c).applyAxisAngle(V(1, 0, 0), 1.15).add(c);
+      const yellow = C('#ffc21a');
+      const sub = new Builder(h);
+      for (let r = 0; r < 2; r++) {
+        for (let i = 0; i < 18; i++) {
+          sub.petal(c, (i / 18) * Math.PI * 2 + r * 0.17, 0.05 + r * 0.25, 0.1 - r * 0.012, 0.022, yellow, {
+            cup: 0.25,
+            curl: -0.15,
+            dark: 0.7,
+            segU: 3,
+            segV: 2,
+          });
+        }
+      }
+      sub.dome(c.clone().add(V(0, -0.005, 0)), 0.055, 0.02, C('#3a2210'), 7);
+      sub.dome(c.clone().add(V(0, 0.002, 0)), 0.03, 0.022, C('#5a3a12'), 5);
+      for (let i = 0; i < sub.pos.length; i += 3) {
+        const p = face(V(sub.pos[i], sub.pos[i + 1], sub.pos[i + 2]));
+        b.pos.push(p.x, p.y, p.z);
+      }
+      const off = b.k.length;
+      b.col.push(...sub.col);
+      b.k.push(...sub.k.map(() => 1));
+      b.pet.push(...sub.pet);
+      b.idx.push(...sub.idx.map((i) => i + off));
+      return b.build();
+    },
   },
   {
     id: 'iris',
-    name: 'Velvet Iris',
+    name: 'Bearded Iris',
     latin: 'Iris germanica',
-    note: 'Sculpted indigo petals unfolding in the soft meadow light.',
-    palette: ['#5c63d6', '#725bd4', '#4e73df', '#8565d9', '#6154bd'],
-    height: 0.94,
-    headOffset: 0.9,
+    note: 'Sculpted indigo petals unfolding with golden beard crests.',
+    palette: ['#ffffff', '#e8d8ff', '#d6c4ff'],
+    height: 0.95,
+    headOffset: 0.95,
+    scale: [0.85, 1.12],
     noiseOffset: [42.0, 5.4],
-    noiseScale: 0.088,
-    threshold: 0.47,
-    densityWeight: 0.95,
-  },
-  {
-    id: 'tulip',
-    name: 'White Tulip',
-    latin: 'Tulipa alba',
-    note: 'Luminous chalice petals glowing softly against the breeze.',
-    palette: ['#f8f5ef', '#fffaf2', '#f2ece1', '#f9eef0'],
-    height: 0.68,
-    headOffset: 0.66,
-    noiseOffset: [16.8, 33.9],
-    noiseScale: 0.095,
-    threshold: 0.46,
-    densityWeight: 1.0,
+    noiseScale: 0.125,
+    weight: 0.68,
+    build() {
+      const h = 0.95;
+      const b = new Builder(h);
+      const c = top(h, 0.02, 0.0);
+      const violet = C('#6a3fc8');
+      b.tube(stemCurve(h, 0.02, 0.0), 0.01, 0.008, C('#5a8a4a'));
+      for (let i = 0; i < 4; i++) {
+        b.leaf(V(0, 0.01, 0), V(Math.cos(i * 1.6) * 0.25, 1.5, Math.sin(i * 1.6) * 0.25), 0.55, 0.035, C('#6a9a5a'), 0.5, 0.05);
+      }
+      for (let i = 0; i < 3; i++) {
+        const th = (i / 3) * Math.PI * 2;
+        b.petal(c, th, 0.35, 0.1, 0.05, violet, { cup: -0.25, curl: -1.5, dark: 0.45, segU: 5, segV: 3 });
+        b.petal(c.clone().add(V(0, 0.004, 0)), th, 0.6, 0.04, 0.008, C('#f2c23a'), { cup: 0.4, curl: -0.6, dark: 0.9, segU: 2, segV: 2 });
+        b.petal(c, th + Math.PI / 3, 1.25, 0.09, 0.045, violet.clone().multiplyScalar(1.25), { cup: 0.8, curl: 0.5, dark: 0.6, segU: 4, segV: 3 });
+      }
+      return b.build();
+    },
   },
   {
     id: 'meadow',
-    name: 'Meadow Buttercup',
-    latin: 'Ranunculus acris',
-    note: 'Bright wildflowers woven softly between taller stems.',
-    palette: ['#ffd452', '#a8c8f0', '#f6c3d0', '#ffe680', '#cbb6f2', '#fef0b8'],
-    height: 0.44,
-    headOffset: 0.42,
+    name: 'Meadow Wildflower',
+    latin: 'Mixed wildflowers',
+    note: 'Bright delicate wildflowers woven softly between taller stems.',
+    palette: ['#ffe14a', '#ff9ec8', '#ffffff', '#9fc4ff', '#c79cff', '#ffb36a'],
+    height: 0.4,
+    headOffset: 0.4,
+    scale: [0.75, 1.2],
     noiseOffset: [51.2, 27.6],
-    noiseScale: 0.11,
-    threshold: 0.34,
-    densityWeight: 1.45,
+    noiseScale: 0.14,
+    weight: 1.25,
+    build() {
+      const h = 0.4;
+      const b = new Builder(h);
+      const c = top(h, 0.02, 0.0);
+      b.tube(stemCurve(h, 0.02, 0.0), 0.005, 0.004, STEM, 4, 4);
+      b.leaf(V(0, 0.02, 0), V(1, 0.6, 0.2), 0.08, 0.016, LEAF);
+      for (let i = 0; i < 5; i++) {
+        b.petal(c, (i / 5) * Math.PI * 2, 0.3, 0.05, 0.024, C('#ffffff'), { cup: 0.3, dark: 0.75, segU: 3, segV: 2 });
+      }
+      b.dome(c.clone().add(V(0, 0.003, 0)), 0.012, 0.008, C('#f0b020'));
+      return b.build();
+    },
   },
 ];
 
-// Minimal self-contained BufferGeometry merger producing non-indexed positions/normals/colors/aBend
-function mergeGeometries(parts) {
-  let totalVerts = 0;
-  const normalized = parts.map(({ geo, color, bendHeight }) => {
-    const nonIdx = geo.index ? geo.toNonIndexed() : geo.clone();
-    nonIdx.computeVertexNormals();
-    sanitizeNormals(nonIdx, 0, 1, 0);
-    const count = nonIdx.attributes.position.count;
-    totalVerts += count;
-    return { geo: nonIdx, count, color, bendHeight };
-  });
-
-  const positions = new Float32Array(totalVerts * 3);
-  const normals = new Float32Array(totalVerts * 3);
-  const colors = new Float32Array(totalVerts * 3);
-  const bends = new Float32Array(totalVerts);
-
-  const tmpCol = new THREE.Color();
-  let offset = 0;
-
-  for (const part of normalized) {
-    const pAttr = part.geo.attributes.position;
-    const nAttr = part.geo.attributes.normal;
-    tmpCol.set(part.color || '#ffffff');
-
-    for (let i = 0; i < part.count; i++) {
-      const idx3 = (offset + i) * 3;
-      const py = pAttr.getY(i);
-      positions[idx3] = pAttr.getX(i);
-      positions[idx3 + 1] = py;
-      positions[idx3 + 2] = pAttr.getZ(i);
-
-      normals[idx3] = nAttr.getX(i);
-      normals[idx3 + 1] = nAttr.getY(i);
-      normals[idx3 + 2] = nAttr.getZ(i);
-
-      colors[idx3] = tmpCol.r;
-      colors[idx3 + 1] = tmpCol.g;
-      colors[idx3 + 2] = tmpCol.b;
-
-      const b = Math.max(0, Math.min(1, py / Math.max(part.bendHeight, 0.1)));
-      bends[offset + i] = b * b;
-    }
-
-    offset += part.count;
-    part.geo.dispose();
-  }
-
-  const merged = new THREE.BufferGeometry();
-  merged.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  merged.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
-  merged.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  merged.setAttribute('aBend', new THREE.BufferAttribute(bends, 1));
-  merged.computeBoundingSphere();
-  return merged;
-}
-
-// Helper: curved organic petal shape extending along +Z from origin
-function makePetalGeometry({ length = 0.14, width = 0.055, arch = 0.03, cup = 0.015, tipTaper = 0.55, notch = 0 }) {
-  const geo = new THREE.PlaneGeometry(width, length, 3, 4);
-  geo.translate(0, length * 0.5, 0);
-  geo.rotateX(-Math.PI / 2); // now lies along -Z..0, flip to +Z
-  geo.rotateY(Math.PI);
-
-  const p = geo.attributes.position;
-  for (let i = 0; i < p.count; i++) {
-    const x = p.getX(i);
-    const z = p.getZ(i);
-    const t = Math.max(0, Math.min(1, z / length)); // 0 base -> 1 tip
-    const u = x / (width * 0.5); // -1..1
-
-    // Rounded petal silhouette
-    const widthProfile = Math.sin(Math.pow(t, 0.62) * Math.PI) * (1 - tipTaper * 0.18) + (1 - t) * 0.14;
-    const newX = x * widthProfile;
-
-    // Gentle upward/downward arch + lateral cupping
-    let newY = Math.sin(t * Math.PI * 0.85) * arch - t * t * arch * 0.35;
-    newY += (u * u) * cup * Math.sin(t * Math.PI);
-
-    // Optional petal notch at tip (for cosmos!)
-    const notchPull = notch > 0 && t > 0.85 ? (1 - Math.abs(u)) * notch * ((t - 0.85) / 0.15) : 0;
-
-    p.setXYZ(i, newX, newY, z - notchPull);
-  }
-  geo.computeVertexNormals();
-  sanitizeNormals(geo, 0, 1, 0);
-  return geo;
-}
-
-// Helper: slightly curved stem cylinder from ground to flower head
-function makeStem(height, radiusBottom = 0.012, radiusTop = 0.008, leanX = 0.025, leanZ = 0.015) {
-  const geo = new THREE.CylinderGeometry(radiusTop, radiusBottom, height, 5, 4);
-  geo.translate(0, height * 0.5, 0);
-  const p = geo.attributes.position;
-  for (let i = 0; i < p.count; i++) {
-    const y = p.getY(i);
-    const t = Math.max(0, y / height);
-    p.setX(i, p.getX(i) + t * t * leanX);
-    p.setZ(i, p.getZ(i) + t * t * leanZ);
-  }
-  geo.computeVertexNormals();
-  sanitizeNormals(geo, 0, 1, 0);
-  return { geo, tipX: leanX, tipZ: leanZ };
-}
-
-function makeStemLeaf(length = 0.18, width = 0.05) {
-  const g = makePetalGeometry({ length, width, arch: 0.04, cup: -0.012, tipTaper: 0.6 });
-  g.rotateX(-0.55);
-  return g;
-}
-
 export function buildSpeciesGeometry(speciesId) {
-  const petalParts = [];
-  const structParts = [];
-
-  if (speciesId === 'cosmos') {
-    const h = 0.92;
-    const stem = makeStem(h, 0.009, 0.006, 0.04, 0.02);
-    structParts.push({ geo: stem.geo, color: '#456a2c', bendHeight: h });
-
-    // Golden disc center
-    const center = new THREE.SphereGeometry(0.032, 7, 5);
-    center.scale(1, 0.55, 1);
-    center.translate(stem.tipX, h, stem.tipZ);
-    structParts.push({ geo: center, color: '#e6b432', bendHeight: h });
-
-    // Two feathery leaves
-    for (let i = 0; i < 2; i++) {
-      const lf = makeStemLeaf(0.16, 0.035);
-      lf.rotateY(i * Math.PI + 0.4);
-      lf.translate(stem.tipX * 0.25, h * (0.3 + i * 0.18), stem.tipZ * 0.25);
-      structParts.push({ geo: lf, color: '#3f6327', bendHeight: h });
-    }
-
-    // 8 broad delicately notched petals
-    const count = 8;
-    for (let i = 0; i < count; i++) {
-      const ang = (i / count) * Math.PI * 2;
-      const pg = makePetalGeometry({ length: 0.135, width: 0.072, arch: 0.028, cup: 0.012, notch: 0.014 });
-      pg.rotateX(-0.18 + (i % 2) * 0.08);
-      pg.rotateY(ang);
-      pg.translate(stem.tipX, h, stem.tipZ);
-      petalParts.push({ geo: pg, color: '#ffffff', bendHeight: h });
-    }
-  } else if (speciesId === 'poppy') {
-    const h = 0.72;
-    const stem = makeStem(h, 0.01, 0.007, -0.025, 0.03);
-    structParts.push({ geo: stem.geo, color: '#4e6f31', bendHeight: h });
-
-    // Dark obsidian seed pod center
-    const center = new THREE.SphereGeometry(0.034, 7, 5);
-    center.scale(1, 0.65, 1);
-    center.translate(stem.tipX, h + 0.015, stem.tipZ);
-    structParts.push({ geo: center, color: '#2b1f22', bendHeight: h });
-
-    // 4 broad cupped silky petals
-    for (let i = 0; i < 4; i++) {
-      const ang = (i / 4) * Math.PI * 2 + 0.2;
-      const pg = makePetalGeometry({ length: 0.14, width: 0.155, arch: 0.055, cup: 0.035 });
-      pg.rotateX(-0.55 - (i % 2) * 0.12);
-      pg.rotateY(ang);
-      pg.translate(stem.tipX, h, stem.tipZ);
-      petalParts.push({ geo: pg, color: '#ffffff', bendHeight: h });
-    }
-  } else if (speciesId === 'daisy') {
-    const h = 0.58;
-    const stem = makeStem(h, 0.009, 0.006, 0.02, -0.02);
-    structParts.push({ geo: stem.geo, color: '#3f6727', bendHeight: h });
-
-    const center = new THREE.SphereGeometry(0.04, 8, 5);
-    center.scale(1, 0.52, 1);
-    center.translate(stem.tipX, h + 0.006, stem.tipZ);
-    structParts.push({ geo: center, color: '#f2b71d', bendHeight: h });
-
-    const lf = makeStemLeaf(0.14, 0.042);
-    lf.rotateY(1.2);
-    lf.translate(0, h * 0.26, 0);
-    structParts.push({ geo: lf, color: '#3b6123', bendHeight: h });
-
-    const count = 12;
-    for (let i = 0; i < count; i++) {
-      const ang = (i / count) * Math.PI * 2;
-      const pg = makePetalGeometry({ length: 0.115, width: 0.028, arch: 0.012, cup: 0.004 });
-      pg.rotateX(0.08 + (i % 2) * 0.05);
-      pg.rotateY(ang);
-      pg.translate(stem.tipX, h, stem.tipZ);
-      petalParts.push({ geo: pg, color: '#ffffff', bendHeight: h });
-    }
-  } else if (speciesId === 'lavender') {
-    const h = 0.88;
-    // Cluster of 3 slender lavender stalks per plant for lush volume
-    const offsets = [
-      [0, 0, 0.03, 0.02],
-      [-0.06, 0.04, -0.05, 0.04],
-      [0.05, -0.04, 0.07, -0.03],
-    ];
-    offsets.forEach(([ox, oz, lx, lz], sIdx) => {
-      const sh = h * (0.86 + (sIdx === 0 ? 0.14 : sIdx * 0.03));
-      const stem = makeStem(sh, 0.007, 0.005, lx, lz);
-      stem.geo.translate(ox, 0, oz);
-      structParts.push({ geo: stem.geo, color: '#587148', bendHeight: h });
-
-      // Stacked whorls of florets forming the tapered lavender spike
-      const rings = 6;
-      for (let r = 0; r < rings; r++) {
-        const t = r / (rings - 1);
-        const ry = sh * (0.64 + t * 0.34);
-        const rad = (1 - t * 0.45) * 0.026;
-        const florets = r === rings - 1 ? 2 : 3;
-        for (let f = 0; f < florets; f++) {
-          const ang = (f / florets) * Math.PI * 2 + r * 0.9;
-          const bud = new THREE.SphereGeometry(rad * 0.82, 5, 4);
-          bud.scale(0.9, 1.35, 0.9);
-          bud.translate(
-            ox + stem.tipX * (ry / sh) + Math.cos(ang) * rad * 0.72,
-            ry,
-            oz + stem.tipZ * (ry / sh) + Math.sin(ang) * rad * 0.72
-          );
-          petalParts.push({ geo: bud, color: '#ffffff', bendHeight: h });
-        }
-      }
-    });
-  } else if (speciesId === 'sunflower') {
-    const h = 1.26;
-    const stem = makeStem(h, 0.024, 0.016, 0.04, -0.03);
-    structParts.push({ geo: stem.geo, color: '#3b6124', bendHeight: h });
-
-    // Broad sunflower leaves
-    for (let i = 0; i < 3; i++) {
-      const lf = makeStemLeaf(0.28, 0.15);
-      lf.rotateY(i * 2.1 + 0.3);
-      lf.translate(stem.tipX * 0.3, h * (0.28 + i * 0.18), stem.tipZ * 0.3);
-      structParts.push({ geo: lf, color: '#3a5d22', bendHeight: h });
-    }
-
-    // Large dark chocolate seed head facing gently back toward viewer / sky
-    const headPitch = 0.55;
-    const disc = new THREE.CylinderGeometry(0.115, 0.1, 0.04, 12);
-    disc.rotateX(Math.PI / 2 - headPitch);
-    disc.translate(stem.tipX, h, stem.tipZ);
-    structParts.push({ geo: disc, color: '#3a2210', bendHeight: h });
-
-    const count = 14;
-    for (let i = 0; i < count; i++) {
-      const ang = (i / count) * Math.PI * 2;
-      const pg = makePetalGeometry({ length: 0.165, width: 0.056, arch: 0.022, cup: 0.008 });
-      pg.translate(0, 0, 0.085);
-      pg.rotateY(ang);
-      pg.rotateX(Math.PI / 2 - headPitch);
-      pg.translate(stem.tipX, h, stem.tipZ);
-      petalParts.push({ geo: pg, color: '#ffffff', bendHeight: h });
-    }
-  } else if (speciesId === 'iris') {
-    const h = 0.94;
-    const stem = makeStem(h, 0.012, 0.009, 0.02, 0.025);
-    structParts.push({ geo: stem.geo, color: '#466a38', bendHeight: h });
-
-    // Sword-like iris leaves at base
-    for (let i = 0; i < 2; i++) {
-      const lf = makePetalGeometry({ length: 0.52, width: 0.065, arch: 0.05, cup: 0.01 });
-      lf.rotateX(-1.32);
-      lf.rotateY(i * 2.7 + 0.5);
-      structParts.push({ geo: lf, color: '#44683a', bendHeight: h });
-    }
-
-    // Golden beard crest
-    const crest = new THREE.SphereGeometry(0.026, 6, 4);
-    crest.translate(stem.tipX, h + 0.02, stem.tipZ);
-    structParts.push({ geo: crest, color: '#f4c030', bendHeight: h });
-
-    // 3 upright standards
-    for (let i = 0; i < 3; i++) {
-      const ang = (i / 3) * Math.PI * 2;
-      const pg = makePetalGeometry({ length: 0.16, width: 0.075, arch: 0.04, cup: 0.025 });
-      pg.rotateX(-1.15);
-      pg.rotateY(ang);
-      pg.translate(stem.tipX, h, stem.tipZ);
-      petalParts.push({ geo: pg, color: '#ffffff', bendHeight: h });
-    }
-    // 3 graceful drooping falls
-    for (let i = 0; i < 3; i++) {
-      const ang = (i / 3) * Math.PI * 2 + Math.PI / 3;
-      const pg = makePetalGeometry({ length: 0.18, width: 0.088, arch: 0.065, cup: -0.018 });
-      pg.rotateX(0.45);
-      pg.rotateY(ang);
-      pg.translate(stem.tipX, h, stem.tipZ);
-      petalParts.push({ geo: pg, color: '#ffffff', bendHeight: h });
-    }
-  } else if (speciesId === 'tulip') {
-    const h = 0.68;
-    const stem = makeStem(h, 0.011, 0.008, -0.02, 0.018);
-    structParts.push({ geo: stem.geo, color: '#4c7338', bendHeight: h });
-
-    // Two wide arching tulip leaves
-    for (let i = 0; i < 2; i++) {
-      const lf = makePetalGeometry({ length: 0.34, width: 0.09, arch: 0.04, cup: 0.02 });
-      lf.rotateX(-1.1);
-      lf.rotateY(i * Math.PI + 0.6);
-      lf.translate(0, 0.05, 0);
-      structParts.push({ geo: lf, color: '#486e37', bendHeight: h });
-    }
-
-    // 6 overlapping chalice cup petals
-    for (let i = 0; i < 6; i++) {
-      const ang = (i / 6) * Math.PI * 2;
-      const outer = i % 2 === 0;
-      const pg = makePetalGeometry({ length: 0.145, width: 0.082, arch: 0.036, cup: 0.028 });
-      pg.rotateX(outer ? -1.16 : -1.28);
-      pg.rotateY(ang);
-      pg.translate(
-        stem.tipX + Math.sin(ang) * (outer ? 0.016 : 0.009),
-        h - 0.015,
-        stem.tipZ + Math.cos(ang) * (outer ? 0.016 : 0.009)
-      );
-      petalParts.push({ geo: pg, color: '#ffffff', bendHeight: h });
-    }
-  } else {
-    // Small meadow wildflower cluster (3 delicate blooms on one tuft)
-    const h = 0.44;
-    const subBlooms = [
-      [0, 0, 0.44],
-      [-0.08, 0.05, 0.36],
-      [0.07, -0.06, 0.40],
-    ];
-    subBlooms.forEach(([ox, oz, bh]) => {
-      const stem = makeStem(bh, 0.006, 0.004, ox * 0.4, oz * 0.4);
-      stem.geo.translate(ox, 0, oz);
-      structParts.push({ geo: stem.geo, color: '#476b2d', bendHeight: h });
-
-      const c = new THREE.SphereGeometry(0.018, 5, 4);
-      c.translate(ox + stem.tipX, bh, oz + stem.tipZ);
-      structParts.push({ geo: c, color: '#f2b71d', bendHeight: h });
-
-      for (let i = 0; i < 5; i++) {
-        const ang = (i / 5) * Math.PI * 2;
-        const pg = makePetalGeometry({ length: 0.058, width: 0.042, arch: 0.018, cup: 0.012 });
-        pg.rotateX(-0.28);
-        pg.rotateY(ang);
-        pg.translate(ox + stem.tipX, bh, oz + stem.tipZ);
-        petalParts.push({ geo: pg, color: '#ffffff', bendHeight: h });
-      }
-    });
-  }
-
-  return {
-    petalGeo: mergeGeometries(petalParts),
-    structGeo: mergeGeometries(structParts),
-  };
+  const sp = FLOWER_SPECIES.find((s) => s.id === speciesId) || FLOWER_SPECIES[0];
+  return sp.build();
 }

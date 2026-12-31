@@ -4,10 +4,8 @@ import {
   getDistanceToPath,
   getPathCenterX,
   getTerrainHeight,
-  PATH_LENGTH_Z,
+  GARDEN_END_Z,
   SUN_DIRECTION,
-  FOG_COLOR,
-  FOG_DENSITY,
 } from '../world/PathCurve';
 import { createRNG, fbm2D } from '../world/mathUtils';
 import { windGLSL, safeColorGLSL, sharedWindUniforms } from '../shaders/windGLSL';
@@ -250,12 +248,13 @@ export function FlowerAtlasCards({ count = 11000 }) {
     while (placed < count && attempts < count * 5) {
       attempts++;
 
-      const z = rng() * (PATH_LENGTH_Z + 110) - 14;
+      const z = rng() * (GARDEN_END_Z + 22) - 14;
       const centerX = getPathCenterX(z);
       const side = rng() < 0.5 ? -1 : 1;
       const spread = 2.8 + Math.pow(rng(), 1.25) * 48;
       const x = centerX + side * spread;
 
+      if (z > GARDEN_END_Z - 12 && Math.abs(x - centerX) < 5.4) continue;
       const dPath = getDistanceToPath(x, z);
       if (dPath < 2.6) continue;
 

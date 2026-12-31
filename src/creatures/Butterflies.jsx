@@ -1,7 +1,7 @@
 import React, { useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
-import { getTerrainHeight, walkPath } from '../world/PathCurve';
+import { getTerrainHeight, walkPath, GARDEN_END_Z } from '../world/PathCurve';
 import { createRNG } from '../world/mathUtils';
 import { getWindJS } from '../shaders/windGLSL';
 import { getFlowerAnchors } from '../flowers/flowerRegistry';
@@ -180,6 +180,12 @@ export function Butterflies({ count = 24 }) {
     const time = state.clock.getElapsedTime();
     const cam = state.camera.position;
     const anchors = getFlowerAnchors();
+
+    // Gently retire garden butterflies once we reach the Sunset Valley / Moonlit Cliff
+    if (containerRef.current) {
+      containerRef.current.visible = cam.z < GARDEN_END_Z + 22;
+      if (!containerRef.current.visible) return;
+    }
 
     for (let i = 0; i < agents.length; i++) {
       const a = agents[i];

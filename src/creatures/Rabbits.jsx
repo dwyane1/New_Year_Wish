@@ -1,271 +1,301 @@
 import React, { useMemo, useRef } from 'react';
-import { useFrame } from '@react-three/fiber';
+import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
-import { getTerrainHeight, getPathCenterX, PATH_LENGTH_Z, walkPath } from '../world/PathCurve';
+import { getTerrainHeight, getDistanceToPath, walkPath, GARDEN_END_Z, PATH_LENGTH_Z } from '../world/PathCurve';
 import { createRNG } from '../world/mathUtils';
+import { getFlowerAnchors } from '../flowers/flowerRegistry';
 
-function createRabbitRig(furColor = '#c8b49a', bellyColor = '#ece2d3') {
-  const root = new THREE.Group();
-  const bodyGroup = new THREE.Group();
-  root.add(bodyGroup);
-
-  const furMat = new THREE.MeshStandardMaterial({ color: furColor, roughness: 0.92, metalness: 0.0 });
-  const bellyMat = new THREE.MeshStandardMaterial({ color: bellyColor, roughness: 0.95, metalness: 0.0 });
-  const innerEarMat = new THREE.MeshStandardMaterial({ color: '#dfb1a8', roughness: 0.85 });
-  const eyeMat = new THREE.MeshStandardMaterial({ color: '#1b1412', roughness: 0.18, metalness: 0.1 });
-  const noseMat = new THREE.MeshStandardMaterial({ color: '#d89b96', roughness: 0.6 });
-
-  // Plump rounded torso
-  const body = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 8), furMat);
-  body.scale.set(0.86, 0.82, 1.32);
-  body.position.set(0, 0.16, 0);
-  body.castShadow = true;
-  bodyGroup.add(body);
-
-  // Soft haunches
-  const rump = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 7), furMat);
-  rump.scale.set(0.95, 0.9, 1.0);
-  rump.position.set(0, 0.15, -0.09);
-  bodyGroup.add(rump);
-
-  // Fluffy cotton tail
-  const tail = new THREE.Mesh(new THREE.SphereGeometry(0.055, 7, 6), bellyMat);
-  tail.position.set(0, 0.16, -0.22);
-  bodyGroup.add(tail);
-
-  // Head pivot for cute sniffing/looking nods
-  const headPivot = new THREE.Group();
-  headPivot.position.set(0, 0.25, 0.13);
-  bodyGroup.add(headPivot);
-
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.092, 10, 8), furMat);
-  head.scale.set(0.92, 0.9, 1.12);
-  head.position.set(0, 0.02, 0.04);
-  head.castShadow = true;
-  headPivot.add(head);
-
-  // Snout / cheeks
-  const snout = new THREE.Mesh(new THREE.SphereGeometry(0.048, 7, 6), bellyMat);
-  snout.scale.set(1.1, 0.78, 1.0);
-  snout.position.set(0, -0.005, 0.115);
-  headPivot.add(snout);
-
-  const nose = new THREE.Mesh(new THREE.SphereGeometry(0.015, 6, 5), noseMat);
-  nose.position.set(0, 0.008, 0.16);
-  headPivot.add(nose);
-
-  // Shiny dark eyes
-  [-0.062, 0.062].forEach((ex) => {
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.016, 6, 5), eyeMat);
-    eye.position.set(ex, 0.042, 0.088);
-    headPivot.add(eye);
-  });
-
-  // Long expressive ears
-  const earGeo = new THREE.CapsuleGeometry(0.024, 0.14, 4, 6);
-  const innerGeo = new THREE.CapsuleGeometry(0.013, 0.11, 3, 5);
-  const ears = [];
-  [-0.042, 0.042].forEach((ex, i) => {
-    const ep = new THREE.Group();
-    ep.position.set(ex, 0.085, 0.01);
-    ep.rotation.set(-0.28, 0, i === 0 ? 0.24 : -0.24);
-    const outer = new THREE.Mesh(earGeo, furMat);
-    outer.position.y = 0.08;
-    const inner = new THREE.Mesh(innerGeo, innerEarMat);
-    inner.position.set(0, 0.08, 0.016);
-    ep.add(outer, inner);
-    headPivot.add(ep);
-    ears.push(ep);
-  });
-
-  // Front & hind legs
-  const frontLegs = [];
-  [-0.055, 0.055].forEach((lx) => {
-    const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.024, 0.075, 3, 5), furMat);
-    leg.position.set(lx, 0.06, 0.12);
-    bodyGroup.add(leg);
-    frontLegs.push(leg);
-  });
-
-  const backLegs = [];
-  [-0.075, 0.075].forEach((lx) => {
-    const leg = new THREE.Mesh(new THREE.SphereGeometry(0.055, 7, 6), furMat);
-    leg.scale.set(0.68, 0.55, 1.55);
-    leg.position.set(lx, 0.045, -0.07);
-    bodyGroup.add(leg);
-    backLegs.push(leg);
-  });
-
-  return { root, bodyGroup, headPivot, nose, ears, frontLegs, backLegs };
-}
-
-const FUR_COLORS = [
-  ['#c9b296', '#efe5d6'],
-  ['#a98d73', '#e4d5c4'],
-  ['#dcd2c4', '#f7f3ed'],
-  ['#b79f88', '#eae0d2'],
+const FURS = [
+  { fur: '#f4f1ea', belly: '#ffffff', ear: '#f2b8c0' }, // white
+  { fur: '#b8875a', belly: '#e8d6bf', ear: '#e0a8a0' }, // light brown
+  { fur: '#8e8b88', belly: '#d8d4cf', ear: '#d8a6ac' }, // grey
+  { fur: '#e6d2ac', belly: '#f7eedc', ear: '#f0b8b0' }, // cream
 ];
 
-export function Rabbits({ count = 3 }) {
-  const agents = useMemo(() => {
-    const rng = createRNG(7171);
-    const list = [];
+// Articulated realistic meadow rabbit with nested pivots & natural behaviour state machine:
+// sit -> look -> sniff -> turn -> hop -> pause -> hide behind tall flower clumps
+// (rebuilt from her-garden/src/creatures/Rabbits.jsx).
+function Rabbit({ seed, t0, sphereGeo }) {
+  const { camera } = useThree();
+  const R = useMemo(() => createRNG(seed * 31 + 5), [seed]);
+  const fur = FURS[seed % FURS.length];
+  const r = useRef({});
+  const ref = (k) => (o) => {
+    r.current[k] = o;
+  };
 
-    for (let i = 0; i < count; i++) {
-      const [fur, belly] = FUR_COLORS[i % FUR_COLORS.length];
-      const rig = createRabbitRig(fur, belly);
-      const t = 0.04 + (i / Math.max(1, count)) * 0.65;
-      const pt = walkPath.getPointAt(Math.min(0.95, t));
-      const side = i % 2 === 0 ? -1 : 1;
-      const pos = new THREE.Vector3(pt.x + side * (1.2 + rng() * 2.2), getTerrainHeight(pt.x, pt.z), pt.z);
-      rig.root.position.copy(pos);
+  const maxGardenT = (GARDEN_END_Z - 12) / PATH_LENGTH_Z;
+  const clampedT0 = Math.min(maxGardenT, Math.max(0.015, t0));
 
-      list.push({
-        rig,
-        pos,
-        start: pos.clone(),
-        target: pos.clone(),
-        state: i === 0 ? 'hop' : 'idle', // idle | sniff | hop | hide
-        timer: 1.0 + rng() * 2.5,
-        hopProgress: 0,
-        hopDuration: 0.48,
-        hopHeight: 0.24,
-        yaw: side > 0 ? -Math.PI * 0.45 : Math.PI * 0.45,
-        targetYaw: 0,
-        pathT: t,
-        seed: rng() * 50,
-      });
-    }
+  const st = useMemo(() => {
+    const p = walkPath.getPointAt(clampedT0);
+    const tan = walkPath.getTangentAt(clampedT0);
+    const side = (seed % 2 ? 1 : -1) * (1.2 + R() * 3.0);
+    const x = p.x - tan.z * side;
+    const z = p.z + tan.x * side;
+    return {
+      x,
+      z,
+      yaw: R() * Math.PI * 2,
+      state: 'sit',
+      timer: 1 + R() * 3,
+      hopT: 0,
+      from: new THREE.Vector2(x, z),
+      to: new THREE.Vector2(x, z),
+      goal: new THREE.Vector2(x, z),
+      headYaw: 0,
+      headYawT: 0,
+      headPitch: 0,
+      headPitchT: 0,
+      earL: 0,
+      earR: 0,
+      earT: 0,
+      sniff: 0,
+      hiding: false,
+      home: new THREE.Vector2(x, z),
+      hopLen: 0.55 + R() * 0.3,
+      pace: 0.42 + R() * 0.12,
+      scale: 1.05 + R() * 0.28,
+      t0: clampedT0,
+    };
+  }, [seed, clampedT0, R]);
 
-    return list;
-  }, [count]);
-
-  useFrame((state, delta) => {
-    const dt = Math.min(delta, 0.05);
-    const time = state.clock.getElapsedTime();
-    const cam = state.camera.position;
-
-    for (let i = 0; i < agents.length; i++) {
-      const a = agents[i];
-      a.timer -= dt;
-
-      // Gently relocate rabbits that fall far behind the viewer so you spot them along the journey
-      if (a.pos.z < cam.z - 10) {
-        const nextZ = Math.min(PATH_LENGTH_Z - 4, cam.z + 8 + i * 5);
-        const side = Math.random() < 0.5 ? -1 : 1;
-        const centerX = getPathCenterX(nextZ);
-        a.pos.set(centerX + side * (1.2 + Math.random() * 1.8), 0, nextZ);
-        a.pos.y = getTerrainHeight(a.pos.x, a.pos.z);
-        a.state = 'idle';
-        a.timer = 1.2 + Math.random() * 1.5;
+  const pickGoal = () => {
+    const heads = getFlowerAnchors();
+    // Occasionally slip behind a dense clump of tall flowers to hide
+    if (R() < 0.3 && heads.length) {
+      let best = null;
+      let bd = 6.5;
+      for (let i = 0; i < 240; i++) {
+        const h = heads[Math.floor(R() * heads.length)];
+        if (h.species !== 'sunflower' && h.species !== 'cosmos' && h.species !== 'lavender' && h.species !== 'iris') {
+          continue;
+        }
+        const d = Math.hypot(h.x - st.x, h.z - st.z);
+        if (d < bd && d > 1) {
+          bd = d;
+          best = h;
+        }
       }
+      if (best) {
+        st.hiding = true;
+        st.goal.set(best.x, best.z + 0.6);
+        return;
+      }
+    }
+    st.hiding = false;
+    let gx;
+    let gz;
+    if (R() < 0.42) {
+      const p = walkPath.getPointAt(Math.min(maxGardenT, Math.max(0.01, st.t0 + (R() - 0.5) * 0.02)));
+      gx = p.x + (R() - 0.5) * 0.9;
+      gz = p.z + (R() - 0.5) * 2.2;
+    } else {
+      const a = R() * Math.PI * 2;
+      const d = 1.4 + R() * 3.2;
+      gx = st.home.x + Math.cos(a) * d;
+      gz = st.home.y + Math.sin(a) * d;
+      if (getDistanceToPath(gx, gz) > 6 || gz > GARDEN_END_Z - 10) {
+        gx = st.home.x;
+        gz = st.home.y;
+      }
+    }
+    st.goal.set(gx, gz);
+  };
 
-      if (a.state === 'idle') {
-        a.rig.bodyGroup.position.y = Math.sin(time * 2.5 + a.seed) * 0.008;
-        a.rig.bodyGroup.rotation.x = 0;
-        a.rig.headPivot.rotation.set(Math.sin(time * 1.4 + a.seed) * 0.06, Math.sin(time * 0.8 + a.seed) * 0.22, 0);
-        a.rig.ears[0].rotation.x = -0.28 + Math.sin(time * 2.0 + a.seed) * 0.05;
-        a.rig.ears[1].rotation.x = -0.28 + Math.sin(time * 2.2 + a.seed + 0.5) * 0.05;
+  useFrame((state, dtRaw) => {
+    const o = r.current;
+    if (!o.root) return;
+    if (camera.position.z > GARDEN_END_Z + 18) {
+      o.root.visible = false;
+      return;
+    }
+    o.root.visible = true;
 
-        if (a.timer <= 0) {
-          const r = Math.random();
-          if (r < 0.42) {
-            a.state = 'sniff';
-            a.timer = 1.8 + Math.random() * 2.0;
-          } else if (r < 0.82) {
-            a.state = 'hop';
-            a.start.copy(a.pos);
-            // Occasionally hop right across the path ahead!
-            const centerX = getPathCenterX(a.pos.z + 2);
-            const toOtherSide = Math.random() < 0.55;
-            const destX = toOtherSide
-              ? centerX + (a.pos.x > centerX ? -1 : 1) * (1.4 + Math.random() * 2.2)
-              : a.pos.x + (Math.random() - 0.5) * 2.4;
-            const destZ = a.pos.z + (Math.random() - 0.25) * 2.8;
-            a.target.set(destX, getTerrainHeight(destX, destZ), destZ);
-            a.targetYaw = Math.atan2(a.target.x - a.start.x, a.target.z - a.start.z);
-            a.hopProgress = 0;
-            a.hopDuration = 0.44 + Math.random() * 0.16;
-            a.hopHeight = 0.22 + Math.random() * 0.1;
-          } else {
-            a.state = 'hide';
-            a.timer = 2.6 + Math.random() * 2.8;
-          }
+    const dt = Math.min(dtRaw, 0.05);
+    const t = state.clock.getElapsedTime();
+    st.timer -= dt;
+
+    let bodyPitch = 0;
+    let lift = 0;
+    let legF = 0;
+    let legB = 0;
+    const breathe = Math.sin(t * 2.4 + seed) * 0.015;
+
+    if (st.state === 'sit' || st.state === 'look' || st.state === 'sniff' || st.state === 'hide') {
+      if (st.timer < 0) {
+        const roll = R();
+        if (st.state === 'hide' || roll < 0.35) {
+          pickGoal();
+          st.state = 'turn';
+        } else if (roll < 0.65) {
+          st.state = 'look';
+          st.headYawT = (R() - 0.5) * 1.6;
+          st.timer = 1.2 + R() * 1.8;
+        } else if (roll < 0.85) {
+          st.state = 'sniff';
+          st.timer = 1.5 + R() * 2;
+        } else {
+          st.state = 'sit';
+          st.timer = 1.5 + R() * 3;
         }
-      } else if (a.state === 'sniff') {
-        a.rig.headPivot.rotation.set(0.28 + Math.sin(time * 6.5 + a.seed) * 0.08, Math.sin(time * 2.2 + a.seed) * 0.15, 0);
-        a.rig.nose.scale.setScalar(1 + Math.sin(time * 18 + a.seed) * 0.18);
-        a.rig.ears[0].rotation.x = -0.18;
-        a.rig.ears[1].rotation.x = -0.22;
-        if (a.timer <= 0) {
-          a.rig.nose.scale.setScalar(1);
-          a.state = 'idle';
-          a.timer = 1.0 + Math.random() * 1.8;
-        }
-      } else if (a.state === 'hide') {
-        // Tuck softly down among the stems
-        a.rig.bodyGroup.position.y = THREE.MathUtils.lerp(a.rig.bodyGroup.position.y, -0.055, dt * 4);
-        a.rig.headPivot.rotation.set(0.22, 0, 0);
-        a.rig.ears[0].rotation.x = -0.95;
-        a.rig.ears[1].rotation.x = -0.98;
-        if (a.timer <= 0) {
-          a.state = 'idle';
-          a.timer = 1.2 + Math.random() * 1.5;
-        }
-      } else if (a.state === 'hop') {
-        a.hopProgress += dt / a.hopDuration;
-        const t = Math.min(1, a.hopProgress);
-        const arc = Math.sin(t * Math.PI);
-
-        a.pos.x = THREE.MathUtils.lerp(a.start.x, a.target.x, t);
-        a.pos.z = THREE.MathUtils.lerp(a.start.z, a.target.z, t);
-        a.pos.y = getTerrainHeight(a.pos.x, a.pos.z) + arc * a.hopHeight;
-
-        a.yaw = THREE.MathUtils.lerp(a.yaw, a.targetYaw, dt * 10);
-        a.rig.bodyGroup.position.y = 0;
-        a.rig.bodyGroup.rotation.x = Math.cos(t * Math.PI) * -0.28;
-        a.rig.ears[0].rotation.x = -0.58 + arc * -0.22;
-        a.rig.ears[1].rotation.x = -0.58 + arc * -0.22;
-        a.rig.frontLegs.forEach((l) => {
-          l.rotation.x = arc * -0.65;
-        });
-        a.rig.backLegs.forEach((l) => {
-          l.rotation.x = arc * 0.72;
-        });
-
-        if (t >= 1) {
-          a.pos.y = getTerrainHeight(a.pos.x, a.pos.z);
-          a.rig.bodyGroup.rotation.x = 0;
-          a.rig.frontLegs.forEach((l) => {
-            l.rotation.x = 0;
-          });
-          a.rig.backLegs.forEach((l) => {
-            l.rotation.x = 0;
-          });
-          a.state = Math.random() < 0.55 ? 'hop' : 'idle';
-          if (a.state === 'hop') {
-            a.start.copy(a.pos);
-            a.target.set(
-              a.pos.x + Math.sin(a.yaw) * (0.9 + Math.random() * 0.9),
-              a.pos.y,
-              a.pos.z + Math.cos(a.yaw) * (0.9 + Math.random() * 0.9)
+      }
+      st.headPitchT = st.state === 'sniff' ? 0.55 : 0;
+      if (st.state !== 'look') st.headYawT *= 0.98;
+      st.sniff = st.state === 'sniff' ? Math.sin(t * 28) * 0.012 : 0;
+      if (R() < dt * 0.6) st.earT = (R() - 0.5) * 0.9;
+      st.earT *= 0.995;
+    } else if (st.state === 'turn') {
+      const want = Math.atan2(st.goal.x - st.x, st.goal.y - st.z);
+      let d = want - st.yaw;
+      d = Math.atan2(Math.sin(d), Math.cos(d));
+      st.yaw += d * Math.min(1, dt * 4);
+      if (Math.abs(d) < 0.1) {
+        st.state = 'hop';
+        st.hopT = 0;
+        st.from.set(st.x, st.z);
+        const dir = new THREE.Vector2(st.goal.x - st.x, st.goal.y - st.z);
+        const L = Math.min(st.hopLen, dir.length());
+        if (L > 0.001) st.to.copy(st.from).add(dir.normalize().multiplyScalar(L));
+        else st.to.copy(st.from);
+      }
+    } else if (st.state === 'hop') {
+      st.hopT += dt / st.pace;
+      const k = Math.min(1, st.hopT);
+      const e = k * k * (3 - 2 * k);
+      st.x = THREE.MathUtils.lerp(st.from.x, st.to.x, e);
+      st.z = THREE.MathUtils.lerp(st.from.y, st.to.y, e);
+      lift = Math.sin(Math.PI * k) * 0.22;
+      bodyPitch = Math.sin(Math.PI * 2 * k) * 0.28;
+      legB = Math.sin(Math.PI * k) * 1.1;
+      legF = -Math.sin(Math.PI * k) * 0.7;
+      st.earT = -0.35 * Math.sin(Math.PI * k);
+      if (k >= 1) {
+        const left = Math.hypot(st.goal.x - st.x, st.goal.y - st.z);
+        if (left < 0.25) {
+          st.state = st.hiding ? 'hide' : 'sit';
+          st.timer = st.hiding ? 4 + R() * 5 : 1.5 + R() * 3;
+          if (!st.hiding) {
+            st.home.set(
+              THREE.MathUtils.lerp(st.home.x, st.x, 0.3),
+              THREE.MathUtils.lerp(st.home.y, st.z, 0.3)
             );
-            a.hopProgress = 0;
-          } else {
-            a.timer = 1.4 + Math.random() * 2.2;
           }
+        } else {
+          st.state = 'pause';
+          st.timer = 0.08 + R() * 0.25;
         }
       }
-
-      a.rig.root.position.copy(a.pos);
-      a.rig.root.rotation.y = a.yaw;
+    } else if (st.state === 'pause') {
+      if (st.timer < 0) st.state = 'turn';
     }
+
+    st.headYaw += (st.headYawT - st.headYaw) * Math.min(1, dt * 3);
+    st.headPitch += (st.headPitchT - st.headPitch) * Math.min(1, dt * 4);
+    st.earL += (st.earT + Math.sin(t * 0.7 + seed) * 0.05 - st.earL) * Math.min(1, dt * 6);
+    st.earR += (-st.earT * 0.6 + Math.sin(t * 0.9 + seed * 2) * 0.05 - st.earR) * Math.min(1, dt * 5);
+
+    o.root.position.set(st.x, getTerrainHeight(st.x, st.z) + lift, st.z);
+    o.root.rotation.y = st.yaw;
+    o.body.rotation.x = -bodyPitch;
+    o.body.scale.set(1 + breathe, 1 + breathe, 1);
+    o.head.rotation.set(st.headPitch * 0.8 + (st.state === 'look' ? -0.1 : 0), st.headYaw, 0);
+    o.nose.position.y = st.sniff;
+    o.earL.rotation.set(-0.25 + st.earL, 0, 0.18 + st.earL * 0.3);
+    o.earR.rotation.set(-0.25 + st.earR, 0, -0.18 - st.earR * 0.3);
+    o.legFL.rotation.x = legF;
+    o.legFR.rotation.x = legF;
+    o.legBL.rotation.x = legB;
+    o.legBR.rotation.x = legB;
+    o.tail.rotation.x = Math.sin(t * 6 + seed) * 0.08;
   });
+
+  const M = useMemo(
+    () => ({
+      fur: new THREE.MeshStandardMaterial({ color: fur.fur, roughness: 0.95 }),
+      belly: new THREE.MeshStandardMaterial({ color: fur.belly, roughness: 0.95 }),
+      ear: new THREE.MeshStandardMaterial({ color: fur.ear, roughness: 0.9 }),
+      eye: new THREE.MeshStandardMaterial({ color: '#120c08', roughness: 0.15, metalness: 0.1 }),
+      glint: new THREE.MeshBasicMaterial({ color: '#ffffff' }),
+      nose: new THREE.MeshStandardMaterial({ color: '#e5858f', roughness: 0.5 }),
+      tail: new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 1 }),
+    }),
+    [fur]
+  );
+
+  return (
+    <group ref={ref('root')} scale={st.scale}>
+      <group ref={ref('body')} position={[0, 0.02, 0]}>
+        <mesh geometry={sphereGeo} material={M.fur} position={[0, 0.17, -0.04]} scale={[0.16, 0.15, 0.21]} castShadow />
+        <mesh geometry={sphereGeo} material={M.belly} position={[0, 0.14, 0.04]} scale={[0.12, 0.11, 0.14]} />
+        <mesh geometry={sphereGeo} material={M.fur} position={[0, 0.2, 0.1]} scale={[0.12, 0.13, 0.12]} castShadow />
+        {/* Haunches */}
+        <mesh geometry={sphereGeo} material={M.fur} position={[0.09, 0.13, -0.1]} scale={[0.07, 0.1, 0.12]} castShadow />
+        <mesh geometry={sphereGeo} material={M.fur} position={[-0.09, 0.13, -0.1]} scale={[0.07, 0.1, 0.12]} castShadow />
+        {/* Back feet */}
+        <group ref={ref('legBL')} position={[0.09, 0.07, -0.08]}>
+          <mesh geometry={sphereGeo} material={M.fur} position={[0, -0.05, 0.05]} scale={[0.035, 0.025, 0.08]} castShadow />
+        </group>
+        <group ref={ref('legBR')} position={[-0.09, 0.07, -0.08]}>
+          <mesh geometry={sphereGeo} material={M.fur} position={[0, -0.05, 0.05]} scale={[0.035, 0.025, 0.08]} castShadow />
+        </group>
+        {/* Front legs */}
+        <group ref={ref('legFL')} position={[0.05, 0.13, 0.14]}>
+          <mesh geometry={sphereGeo} material={M.belly} position={[0, -0.06, 0.01]} scale={[0.024, 0.07, 0.026]} castShadow />
+        </group>
+        <group ref={ref('legFR')} position={[-0.05, 0.13, 0.14]}>
+          <mesh geometry={sphereGeo} material={M.belly} position={[0, -0.06, 0.01]} scale={[0.024, 0.07, 0.026]} castShadow />
+        </group>
+        {/* Fluffy 3-puff cotton tail */}
+        <group ref={ref('tail')} position={[0, 0.2, -0.24]}>
+          <mesh geometry={sphereGeo} material={M.tail} scale={0.055} />
+          <mesh geometry={sphereGeo} material={M.tail} position={[0.02, 0.015, -0.015]} scale={0.035} />
+          <mesh geometry={sphereGeo} material={M.tail} position={[-0.02, 0.01, -0.01]} scale={0.035} />
+        </group>
+        {/* Head */}
+        <group ref={ref('head')} position={[0, 0.3, 0.16]}>
+          <mesh geometry={sphereGeo} material={M.fur} scale={[0.1, 0.095, 0.11]} castShadow />
+          <mesh geometry={sphereGeo} material={M.belly} position={[0.035, -0.035, 0.07]} scale={[0.045, 0.04, 0.045]} />
+          <mesh geometry={sphereGeo} material={M.belly} position={[-0.035, -0.035, 0.07]} scale={[0.045, 0.04, 0.045]} />
+          <group ref={ref('nose')}>
+            <mesh geometry={sphereGeo} material={M.nose} position={[0, -0.012, 0.106]} scale={[0.016, 0.011, 0.01]} />
+          </group>
+          {[1, -1].map((s) => (
+            <group key={s} position={[s * 0.062, 0.022, 0.06]}>
+              <mesh geometry={sphereGeo} material={M.eye} scale={0.022} />
+              <mesh position={[s * 0.004, 0.009, 0.016]} material={M.glint}>
+                <sphereGeometry args={[0.005, 6, 4]} />
+              </mesh>
+            </group>
+          ))}
+          {/* Swiveling pink-lined ears */}
+          <group ref={ref('earL')} position={[0.035, 0.07, -0.02]}>
+            <mesh geometry={sphereGeo} material={M.fur} position={[0, 0.1, 0]} scale={[0.03, 0.11, 0.016]} castShadow />
+            <mesh geometry={sphereGeo} material={M.ear} position={[0, 0.1, 0.009]} scale={[0.018, 0.085, 0.008]} />
+          </group>
+          <group ref={ref('earR')} position={[-0.035, 0.07, -0.02]}>
+            <mesh geometry={sphereGeo} material={M.fur} position={[0, 0.1, 0]} scale={[0.03, 0.11, 0.016]} castShadow />
+            <mesh geometry={sphereGeo} material={M.ear} position={[0, 0.1, 0.009]} scale={[0.018, 0.085, 0.008]} />
+          </group>
+        </group>
+      </group>
+    </group>
+  );
+}
+
+export function Rabbits({ count = 9 }) {
+  const sphereGeo = useMemo(() => new THREE.SphereGeometry(1, 14, 10), []);
+  const gardenEndRatio = (GARDEN_END_Z - 14) / PATH_LENGTH_Z;
 
   return (
     <group name="rabbits">
-      {agents.map((a, idx) => (
-        <primitive key={idx} object={a.rig.root} />
+      {Array.from({ length: count }, (_, i) => (
+        <Rabbit
+          key={i}
+          seed={i + 1}
+          t0={0.015 + (i / Math.max(1, count)) * gardenEndRatio}
+          sphereGeo={sphereGeo}
+        />
       ))}
     </group>
   );

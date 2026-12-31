@@ -4,10 +4,10 @@ import {
   getDistanceToPath,
   getPathCenterX,
   getTerrainHeight,
-  PATH_LENGTH_Z,
+  GARDEN_END_Z,
+  VALLEY_END_Z,
+  CLIFF_Z,
   SUN_DIRECTION,
-  FOG_COLOR,
-  FOG_DENSITY,
 } from './PathCurve';
 import { createRNG, fbm2D, sanitizeNormals } from './mathUtils';
 import { windGLSL, safeColorGLSL, sharedWindUniforms } from '../shaders/windGLSL';
@@ -157,9 +157,9 @@ function createGrassTuftGeometry() {
 export function InstancedGrass({ count = 40000 }) {
   const meshRef = useRef();
 
-  // Because each instance is a 3-blade tuft, target ~42% of blade count as tufts
-  // (e.g., high: ~46k tufts = ~138k lush blades; low: ~18k tufts = ~54k blades!)
-  const tuftCount = Math.max(12000, Math.round(count * 0.42));
+  // Because each instance is a 3-blade tuft, target ~54% of blade count as tufts
+  // so the entire 700m Flower Garden + Valley banks + Cliff ridge stay lush!
+  const tuftCount = Math.max(18000, Math.round(count * 0.54));
 
   const { geometry, material, matrices, actualCount } = useMemo(() => {
     const rng = createRNG(1337);
@@ -181,23 +181,41 @@ export function InstancedGrass({ count = 40000 }) {
       const band = rng();
       let x;
       let z;
-      if (band < 0.78) {
-        // Thick carpet hugging the entire playable garden corridor!
-        z = rng() * (PATH_LENGTH_Z + 22) - 8;
+      if (band < 0.62) {
+        // Thick carpet hugging the entire 250m Flower Garden corridor
+        z = rng() * (GARDEN_END_Z + 14) - 8;
         const centerX = getPathCenterX(z);
         const side = rng() < 0.5 ? -1 : 1;
         const spread = Math.pow(rng(), 1.48) * 18;
         x = centerX + side * spread;
+      } else if (band < 0.74) {
+        // Seamless Flower Garden meadow fadeout into mid-field blooms
+        z = rng() * (GARDEN_END_Z + 22) - 18;
+        x = (rng() - 0.5) * 90;
+      } else if (band < 0.92) {
+        // Lush riverbank grass tufts framing the 330m Sunset Mountain Valley (skip river channel!)
+        z = GARDEN_END_Z - 6 + rng() * (VALLEY_END_Z - GARDEN_END_Z + 16);
+        const centerX = getPathCenterX(z);
+        const side = rng() < 0.5 ? -1 : 1;
+        x = centerX + side * (4.7 + Math.pow(rng(), 1.2) * 14.5);
       } else {
-        // Seamless meadow fadeout into the mid-field flowers
-        z = rng() * (PATH_LENGTH_Z + 65) - 18;
-        x = (rng() - 0.5) * 95;
+        // Trailing ridge grass climbing toward the Cliffside Bench (stop before bench clearing)
+        z = VALLEY_END_Z - 4 + rng() * (CLIFF_Z - VALLEY_END_Z - 2);
+        const centerX = getPathCenterX(z);
+        const side = rng() < 0.5 ? -1 : 1;
+        x = centerX + side * (0.65 + Math.pow(rng(), 1.3) * 12.0);
       }
+
+      // Never poke grass through the Valley river water or right onto the Cliffside Bench
+      if (z > GARDEN_END_Z - 12 && z < VALLEY_END_Z + 12) {
+        if (Math.abs(x - getPathCenterX(z)) < 4.55) continue;
+      }
+      if (z > CLIFF_Z - 4 && Math.abs(x) < 2.8) continue;
 
       const dPath = getDistanceToPath(x, z);
       // Soft mossy trail breathing room — never harsh bald dirt stripes
-      if (dPath < 0.34) continue;
-      if (dPath < 0.56 && rng() < 0.45) continue;
+      if (z < GARDEN_END_Z && dPath < 0.34) continue;
+      if (z < GARDEN_END_Z && dPath < 0.56 && rng() < 0.45) continue;
 
       const y = getTerrainHeight(x, z);
       const patch = fbm2D(x * 0.1, z * 0.1, 2);

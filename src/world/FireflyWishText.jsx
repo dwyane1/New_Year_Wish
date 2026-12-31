@@ -42,7 +42,7 @@ const vertexShader = /* glsl */ `
       sin(t * (0.5 + s.z * 0.5) + s.x * 20.0) * 0.28,
       cos(t * (0.35 + s.y * 0.3) + s.z * 30.0) * 0.65
     );
-    float g = smoothstep(0.0, 1.0, (t - aTime.x) / (1.5 + s.y * 0.6));
+    float g = smoothstep(0.0, 1.0, (t - aTime.x) / (0.95 + s.y * 0.35));
     float pulse = 1.0 + 0.07 * sin(t * 3.4 + aS.w * aTime.y) * aS.w;
     float rise = mod(max(0.0, t - aTime.y) * 0.18, 2.8) * aS.w;
     vec3 tgt = aCenter + aOff * pulse + vec3(0.0, rise, 0.0)
@@ -56,7 +56,7 @@ const vertexShader = /* glsl */ `
     float k = aTime.z;
     float t = uT - k * 0.032;
     vec4 mv = modelViewMatrix * vec4(at(t), 1.0);
-    float g = smoothstep(0.0, 1.0, (uT - aTime.x) / 1.5);
+    float g = smoothstep(0.0, 1.0, (uT - aTime.x) / 1.0);
     float flying = sin(g * 3.1416);
     float blink = mix(
       pow(max(0.0, sin(uT * (1.3 + aS.x * 1.5) + aS.z * 60.0)), 3.0),
@@ -224,8 +224,8 @@ export function FireflyWishText() {
       const off = new THREE.Vector3()
         .addScaledVector(R, (x - 700) * scale)
         .addScaledVector(U, -(y - 340) * scale);
-      // Fast graceful left-to-right writing finishing ~2.5s after pressing "Open your wish"
-      const gatherStart = 0.25 + ((x - 100) / 1200) * 1.45 + Rn() * 0.25;
+      // Crisp left-to-right writing completing within ~2.4s across all devices
+      const gatherStart = 0.12 + ((x - 100) / 1200) * 1.05 + Rn() * 0.18;
       items.push([C, off, 0, gatherStart, 999]);
     }
 
@@ -267,7 +267,8 @@ export function FireflyWishText() {
         .clone()
         .addScaledVector(F, 3.0 + Rn() * 14)
         .addScaledVector(R, (Rn() - 0.5) * 14);
-      st.y = getTerrainHeight(st.x, st.z) + 0.35 + Math.pow(Rn(), 1.5) * 2.0;
+      // Clamp starting fireflies to cliffside height so none launch from far below the canyon drop!
+      st.y = Math.max(wishStage.girlPos.y - 1.2, getTerrainHeight(st.x, st.z)) + 0.35 + Math.pow(Rn(), 1.5) * 2.0;
 
       for (let k = 0; k < GHOSTS; k++, v++) {
         P[v * 3] = st.x;

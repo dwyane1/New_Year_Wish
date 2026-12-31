@@ -1,6 +1,6 @@
-import React, { useMemo, useRef, useEffect } from 'react';
+import React, { Suspense, useMemo, useRef, useEffect } from 'react';
 import { Canvas, useFrame } from '@react-three/fiber';
-import { EffectComposer, Bloom, DepthOfField, Vignette, ToneMapping } from '@react-three/postprocessing';
+import { EffectComposer, Bloom, Vignette, ToneMapping } from '@react-three/postprocessing';
 import { ToneMappingMode } from 'postprocessing';
 import * as THREE from 'three';
 
@@ -9,76 +9,98 @@ import { Terrain } from './Terrain';
 import { InstancedGrass } from './InstancedGrass';
 import { FoliageLeaves } from './FoliageLeaves';
 import { AtmosphereParticles } from './AtmosphereParticles';
+import { MountainValleyZone } from './MountainValleyZone';
 import { InstancedFlowers3D } from '../flowers/InstancedFlowers3D';
-import { FlowerAtlasCards } from '../flowers/FlowerAtlasCards';
+import { PhotoFlowers } from '../flowers/PhotoFlowers';
 import { HorizonFlowerSprites } from '../flowers/HorizonFlowerSprites';
+import { Bees } from '../creatures/Bees';
 import { Butterflies } from '../creatures/Butterflies';
 import { Rabbits } from '../creatures/Rabbits';
-import { WishGirl } from '../creatures/WishGirl';
+import { CliffLandscape } from '../cliff/CliffLandscape';
+import { CliffBenchAndGirl } from '../cliff/CliffBenchAndGirl';
 import { Fireworks } from './Fireworks';
-import { FireflyWishText } from './FireflyWishText';
 import { SkyLanterns } from './SkyLanterns';
+import { FireflyWishText } from './FireflyWishText';
 import { CameraController } from '../camera/CameraController';
 import {
   FOG_COLOR,
+  FOG_COLOR_SUNSET,
   FOG_COLOR_NIGHT,
   FOG_DENSITY,
+  FOG_DENSITY_VALLEY,
   FOG_DENSITY_NIGHT,
   SUN_OFFSET,
+  CLIFF_HEIGHT,
+  CLIFF_Z,
+  getJourneyMixAtZ,
 } from './PathCurve';
 import { sharedWindUniforms } from '../shaders/windGLSL';
 import { getQualityPreset, isMobileDevice } from '../config/qualityPresets';
 import { useGardenStore } from '../state/useGardenStore';
 
-// Single frame clock & lighting driver so wind, sky, fog, moon/sun & lights transition seamlessly
 const DAY_FOG = new THREE.Color(FOG_COLOR);
+const SUNSET_FOG = new THREE.Color(FOG_COLOR_SUNSET);
 const NIGHT_FOG = new THREE.Color(FOG_COLOR_NIGHT);
-const DAY_AMBIENT = new THREE.Color('#ffe3c2');
-const NIGHT_AMBIENT = new THREE.Color('#6a85bd');
-const DAY_HEMI_SKY = new THREE.Color('#a9c2e8');
-const NIGHT_HEMI_SKY = new THREE.Color('#4a69a8');
-const DAY_HEMI_GROUND = new THREE.Color('#8a7a42');
-const NIGHT_HEMI_GROUND = new THREE.Color('#192836');
-const DAY_DIR = new THREE.Color('#ffc282');
-const NIGHT_DIR = new THREE.Color('#b6d0ff');
 
-function WindAndSunDriver({ dirLightRef, ambientRef, hemiRef, fogRef, bgRef, targetObj, isNightMode }) {
+const DAY_AMBIENT = new THREE.Color('#ffe3c2');
+const SUNSET_AMBIENT = new THREE.Color('#f0a292');
+const NIGHT_AMBIENT = new THREE.Color('#7490c6');
+
+const DAY_HEMI_SKY = new THREE.Color('#a9c2e8');
+const SUNSET_HEMI_SKY = new THREE.Color('#b079a6');
+const NIGHT_HEMI_SKY = new THREE.Color('#5273b5');
+
+const DAY_HEMI_GROUND = new THREE.Color('#8a7a42');
+const SUNSET_HEMI_GROUND = new THREE.Color('#4a343b');
+const NIGHT_HEMI_GROUND = new THREE.Color('#1d2838');
+
+const DAY_DIR = new THREE.Color('#ffc282');
+const SUNSET_DIR = new THREE.Color('#ff8e66');
+const NIGHT_DIR = new THREE.Color('#bdd4ff');
+
+// Single continuous atmosphere & wind driver morphing Golden Hour -> Sunset Valley -> Moonlit Cliff!
+function WorldDriver({ dirLightRef, ambientRef, hemiRef, fogRef, bgRef, targetObj, isNightMode }) {
   useEffect(() => {
     if (dirLightRef.current && targetObj) {
       dirLightRef.current.target = targetObj;
     }
   }, [dirLightRef, targetObj]);
 
-  // Snap initial mood immediately on load so ?mode=night opens straight into moonlit night
-  const initializedRef = useRef(false);
-  useEffect(() => {
-    if (!initializedRef.current) {
-      const m = isNightMode ? 1.0 : 0.0;
-      sharedWindUniforms.uNightMix.value = m;
-      sharedWindUniforms.uFogColor.value.copy(DAY_FOG).lerp(NIGHT_FOG, m);
-      sharedWindUniforms.uFogDensity.value = THREE.MathUtils.lerp(FOG_DENSITY, FOG_DENSITY_NIGHT, m);
-      if (fogRef.current) {
-        fogRef.current.color.copy(sharedWindUniforms.uFogColor.value);
-        fogRef.current.density = sharedWindUniforms.uFogDensity.value;
-      }
-      if (bgRef.current) {
-        bgRef.current.copy(sharedWindUniforms.uFogColor.value);
-      }
-      initializedRef.current = true;
-    }
-  }, [isNightMode, fogRef, bgRef]);
-
   useFrame((state, delta) => {
     const dt = Math.min(delta, 0.05);
     sharedWindUniforms.uTime.value = state.clock.getElapsedTime();
 
-    const targetMix = isNightMode ? 1.0 : 0.0;
-    const mix = THREE.MathUtils.lerp(sharedWindUniforms.uNightMix.value, targetMix, dt * 3.2);
-    sharedWindUniforms.uNightMix.value = Math.abs(mix - targetMix) < 0.001 ? targetMix : mix;
+    const cam = state.camera.position;
+    const { valleyMix, sunsetMix, nightMix } = getJourneyMixAtZ(cam.z);
 
-    const m = sharedWindUniforms.uNightMix.value;
-    sharedWindUniforms.uFogColor.value.copy(DAY_FOG).lerp(NIGHT_FOG, m);
-    sharedWindUniforms.uFogDensity.value = THREE.MathUtils.lerp(FOG_DENSITY, FOG_DENSITY_NIGHT, m);
+    // Respect manual Day/Night toggle in the Flower Garden (Zone 1), while smoothly forcing
+    // rosy sunset in Valley (Zone 2) and starry moonlit night on the Cliff Overlook (Zone 3)!
+    const gardenNight = isNightMode ? 1.0 : 0.0;
+    const desiredNight = Math.max(nightMix, gardenNight * (1 - valleyMix));
+    const desiredSunset = sunsetMix * (1 - desiredNight * 0.85);
+
+    const k = Math.min(1, dt * 4.5);
+    sharedWindUniforms.uSunsetMix.value = THREE.MathUtils.lerp(
+      sharedWindUniforms.uSunsetMix.value,
+      desiredSunset,
+      k
+    );
+    sharedWindUniforms.uNightMix.value = THREE.MathUtils.lerp(
+      sharedWindUniforms.uNightMix.value,
+      desiredNight,
+      k
+    );
+
+    const s = sharedWindUniforms.uSunsetMix.value;
+    const n = sharedWindUniforms.uNightMix.value;
+
+    sharedWindUniforms.uFogColor.value
+      .copy(DAY_FOG)
+      .lerp(SUNSET_FOG, s)
+      .lerp(NIGHT_FOG, n);
+
+    const baseDensity = THREE.MathUtils.lerp(FOG_DENSITY, FOG_DENSITY_VALLEY, s);
+    sharedWindUniforms.uFogDensity.value = THREE.MathUtils.lerp(baseDensity, FOG_DENSITY_NIGHT, n);
 
     if (fogRef.current) {
       fogRef.current.color.copy(sharedWindUniforms.uFogColor.value);
@@ -88,24 +110,31 @@ function WindAndSunDriver({ dirLightRef, ambientRef, hemiRef, fogRef, bgRef, tar
       bgRef.current.copy(sharedWindUniforms.uFogColor.value);
     }
     if (ambientRef.current) {
-      ambientRef.current.color.copy(DAY_AMBIENT).lerp(NIGHT_AMBIENT, m);
-      ambientRef.current.intensity = THREE.MathUtils.lerp(0.42, 0.58, m);
+      ambientRef.current.color.copy(DAY_AMBIENT).lerp(SUNSET_AMBIENT, s).lerp(NIGHT_AMBIENT, n);
+      ambientRef.current.intensity = THREE.MathUtils.lerp(
+        THREE.MathUtils.lerp(0.42, 0.52, s),
+        0.58,
+        n
+      );
     }
     if (hemiRef.current) {
-      hemiRef.current.color.copy(DAY_HEMI_SKY).lerp(NIGHT_HEMI_SKY, m);
-      hemiRef.current.groundColor.copy(DAY_HEMI_GROUND).lerp(NIGHT_HEMI_GROUND, m);
-      hemiRef.current.intensity = THREE.MathUtils.lerp(0.72, 0.62, m);
+      hemiRef.current.color.copy(DAY_HEMI_SKY).lerp(SUNSET_HEMI_SKY, s).lerp(NIGHT_HEMI_SKY, n);
+      hemiRef.current.groundColor.copy(DAY_HEMI_GROUND).lerp(SUNSET_HEMI_GROUND, s).lerp(NIGHT_HEMI_GROUND, n);
+      hemiRef.current.intensity = THREE.MathUtils.lerp(0.72, 0.64, n);
     }
     if (dirLightRef.current && targetObj) {
-      dirLightRef.current.color.copy(DAY_DIR).lerp(NIGHT_DIR, m);
-      dirLightRef.current.intensity = THREE.MathUtils.lerp(1.85, 1.35, m);
-      const cam = state.camera.position;
-      dirLightRef.current.position.set(
-        cam.x + SUN_OFFSET.x * 0.2,
-        SUN_OFFSET.y * 0.2,
-        cam.z + SUN_OFFSET.z * 0.2
+      dirLightRef.current.color.copy(DAY_DIR).lerp(SUNSET_DIR, s).lerp(NIGHT_DIR, n);
+      dirLightRef.current.intensity = THREE.MathUtils.lerp(
+        THREE.MathUtils.lerp(1.85, 1.65, s),
+        1.35,
+        n
       );
-      targetObj.position.set(cam.x, 0, cam.z + 10);
+      dirLightRef.current.position.set(
+        cam.x + SUN_OFFSET.x * 0.22,
+        cam.y + SUN_OFFSET.y * 0.25,
+        cam.z + SUN_OFFSET.z * 0.22
+      );
+      targetObj.position.set(cam.x, cam.y - 1.0, cam.z + 12);
       targetObj.updateMatrixWorld();
     }
   });
@@ -115,19 +144,19 @@ function WindAndSunDriver({ dirLightRef, ambientRef, hemiRef, fogRef, bgRef, tar
 export function GardenCanvas() {
   const qualityName = useGardenStore((s) => s.qualityName);
   const isNightMode = useGardenStore((s) => s.isNightMode);
-  const isWishOpen = useGardenStore((s) => s.isWishOpen);
+  const activeScene = useGardenStore((s) => s.activeScene);
   const selectedFlower = useGardenStore((s) => s.selectedFlower);
   const setSelectedFlower = useGardenStore((s) => s.setSelectedFlower);
   const selectedLantern = useGardenStore((s) => s.selectedLantern);
   const setSelectedLantern = useGardenStore((s) => s.setSelectedLantern);
   const quality = useMemo(() => getQualityPreset(qualityName), [qualityName]);
+
   const dirLightRef = useRef();
   const ambientRef = useRef();
   const hemiRef = useRef();
   const fogRef = useRef();
   const bgRef = useRef();
   const dirTargetObj = useMemo(() => new THREE.Object3D(), []);
-
   const maxDpr = isMobileDevice() ? Math.min(quality.dpr, 1.25) : quality.dpr;
 
   return (
@@ -141,9 +170,8 @@ export function GardenCanvas() {
         toneMappingExposure: 0.96,
         outputColorSpace: THREE.SRGBColorSpace,
       }}
-      camera={{ position: [0, 1.0, -2.0], fov: 56, near: 0.12, far: 620 }}
+      camera={{ position: [0, 1.0, -2.0], fov: 56, near: 0.12, far: 720 }}
       onPointerMissed={() => {
-        // Guard so clicking a flower or lantern doesn't immediately get cleared on the same event tick
         if (window.__lastFlowerSelectAt && performance.now() - window.__lastFlowerSelectAt < 250) {
           return;
         }
@@ -158,7 +186,7 @@ export function GardenCanvas() {
       <fogExp2 ref={fogRef} attach="fog" args={[FOG_COLOR, FOG_DENSITY]} />
 
       <primitive object={dirTargetObj} />
-      <WindAndSunDriver
+      <WorldDriver
         dirLightRef={dirLightRef}
         ambientRef={ambientRef}
         hemiRef={hemiRef}
@@ -168,7 +196,6 @@ export function GardenCanvas() {
         isNightMode={isNightMode}
       />
 
-      {/* Dynamic lighting rig: golden-hour sun <-> silver-blue moon */}
       <ambientLight ref={ambientRef} intensity={0.42} color="#ffe3c2" />
       <hemisphereLight ref={hemiRef} args={['#a9c2e8', '#8a7a42', 0.72]} />
       <directionalLight
@@ -187,54 +214,61 @@ export function GardenCanvas() {
         shadow-bias={-0.0005}
       />
 
-      {/* World */}
+      {/* Continuous 3-zone sky dome (Golden Hour -> Sunset Valley -> Starry Moonlit Cliff) */}
       <GoldenSky />
+
+      {/* Continuous 460m undulating terrain spanning Garden -> Valley -> Cliff Ridge */}
       <Terrain receiveShadow={quality.shadows} />
+
+      {/* ZONE 1: Golden-Hour Enchanted Bloom Flower Garden (z = 0..250m) */}
       <InstancedGrass key={`grass-${quality.name}`} count={quality.grassCount} />
       <FoliageLeaves key={`foliage-${quality.name}`} count={quality.foliageCount} />
-
-      {/* Three-tier flower LOD system */}
       <InstancedFlowers3D key={`f3d-${quality.name}`} perSpecies={quality.flowers3DPerSpecies} />
-      <FlowerAtlasCards key={`atlas-${quality.name}`} count={quality.flowersAtlasCount} />
+      <Suspense fallback={null}>
+        <PhotoFlowers
+          key={`photo-${quality.name}`}
+          flowerCount={quality.photoFlowers}
+          leafCount={quality.photoLeaves}
+        />
+      </Suspense>
       <HorizonFlowerSprites key={`sprites-${quality.name}`} count={quality.horizonSpritesCount} />
-
-      {/* Atmosphere */}
       <AtmosphereParticles
         key={`atmo-${quality.name}`}
         pollenCount={quality.pollenCount}
         petalCount={quality.petalsCount}
         lightShafts={quality.lightShafts}
       />
-
-      {/* Fauna: butterflies and rabbits only */}
+      <Bees key={`bees-${quality.name}`} count={quality.bees} />
       <Butterflies key={`bfly-${quality.name}`} count={quality.butterflies} />
       <Rabbits key={`rab-${quality.name}`} count={quality.rabbits} />
 
-      {/* Wish mode: girl watching the sky, fireworks, floating wish lanterns & "Happy New Year 2027 ; Aanya" */}
-      <WishGirl />
+      {/* ZONE 2: Sunset Mountain Valley with painted cherry trees, lotus river, lanterns & butterflies (z = 116..268m) */}
+      <Suspense fallback={null}>
+        <MountainValleyZone />
+      </Suspense>
+
+      {/* ZONE 3: Cliffside Bench Overlook & Grand Finale Wish (z = 326m, elevated at y = 7.5m) */}
+      <group position={[0, CLIFF_HEIGHT, CLIFF_Z - 2.8]} name="cliff-overlook-anchor">
+        <CliffLandscape standalone={false} />
+        <CliffBenchAndGirl />
+      </group>
+
+      {/* Finale Wish elements anchored right above the Cliffside Bench! */}
       <Fireworks />
       <SkyLanterns />
       <FireflyWishText />
 
-      {/* Camera */}
+      {/* Single continuous camera controller (scroll/swipe across ALL 326m with zero cuts!) */}
       <CameraController />
 
-      {/* Post-processing: MSAA, DoF in golden-hour day mode only (keeps moon, stars, fireworks & wish text razor-sharp!), subtle bloom, soft vignette */}
+      {/* Crisp sky with subtle bloom (zero DoF blur so moon, stars, fireworks & wish text stay razor-sharp!) */}
       <EffectComposer multisampling={quality.msaa} enableNormalPass={false}>
-        {quality.dof && !isNightMode && !isWishOpen && (
-          <DepthOfField
-            focusDistance={0.012}
-            focalLength={0.025}
-            bokehScale={1.6}
-            height={480}
-          />
-        )}
         {quality.bloom && (
           <Bloom
             mipmapBlur
-            luminanceThreshold={isNightMode ? 1.05 : 0.85}
+            luminanceThreshold={activeScene === 'cliff' ? 1.04 : 0.88}
             luminanceSmoothing={0.32}
-            intensity={isNightMode ? 0.24 : 0.44}
+            intensity={activeScene === 'cliff' ? 0.24 : 0.38}
           />
         )}
         <Vignette eskil={false} offset={0.28} darkness={0.32} />

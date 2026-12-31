@@ -3,7 +3,6 @@ import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { wishStage } from './wishAnchor';
 import { useGardenStore } from '../state/useGardenStore';
-import { getTerrainHeight } from './PathCurve';
 import { createRNG } from './mathUtils';
 import { getWindJS } from '../shaders/windGLSL';
 
@@ -331,7 +330,8 @@ export function SkyLanterns() {
 
       const lx = cam.x + fwd.x * l.depth + right.x * (l.rightOff * spreadScale);
       const lz = cam.z + fwd.z * l.depth + right.z * (l.rightOff * spreadScale);
-      const ground = getTerrainHeight(lx, lz);
+      // Anchor lanterns to the cliff bench elevation (NOT the sheer canyon drop beyond the edge!)
+      const ground = wishStage.girlPos.y;
       const wind = getWindJS(lx, lz, t * 0.65 + l.phase, 0.45);
 
       const swayR = Math.sin(t * 0.55 + l.phase) * 0.22 + wind.x * 0.8;

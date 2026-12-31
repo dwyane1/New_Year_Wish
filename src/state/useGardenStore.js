@@ -1,63 +1,86 @@
 import { create } from 'zustand';
-import { getInitialQualityName } from '../config/qualityPresets';
+import { getInitialQualityName, getInitialSceneName } from '../config/qualityPresets';
+import { ZONE_PROGRESS } from '../world/PathCurve';
+
+function getInitialWishOpen() {
+  if (typeof window === 'undefined') return false;
+  return new URLSearchParams(window.location.search).has('wish');
+}
 
 function getInitialNightMode() {
   if (typeof window === 'undefined') return false;
   const params = new URLSearchParams(window.location.search);
   const mode = (params.get('mode') || '').toLowerCase();
-  return mode === 'night' || params.has('wish');
+  return mode === 'night' || params.has('wish') || getInitialSceneName() === 'cliff';
 }
 
-function getInitialWishOpen() {
-  if (typeof window === 'undefined') return false;
-  const params = new URLSearchParams(window.location.search);
-  return params.has('wish');
-}
+export const useGardenStore = create((set, get) => ({
+  // Continuous 3-zone path inside ONE WebGL world: 'garden' | 'valley' | 'cliff'
+  activeScene: getInitialSceneName(),
+  pendingTargetProgress: null,
+  jumpId: 0,
 
-export const useGardenStore = create((set) => ({
+  // Smoothly glide camera along the continuous 330m path (ZERO cuts, ZERO blank screen!)
+  goToScene: (targetScene, opts = {}) => {
+    const targetP = ZONE_PROGRESS[targetScene] ?? 0;
+    set((state) => ({
+      activeScene: targetScene,
+      pendingTargetProgress: targetP,
+      jumpId: state.jumpId + 1,
+      selectedFlower: null,
+      hoveredFlower: null,
+      selectedLantern: null,
+      hoveredLantern: null,
+      isWishOpen: targetScene === 'cliff' ? Boolean(opts.openWish) : false,
+    }));
+  },
+
+  setActiveSceneSilent: (activeScene) => {
+    if (get().activeScene !== activeScene) {
+      set({ activeScene });
+    }
+  },
+
+  clearPendingJump: () => set({ pendingTargetProgress: null }),
+
   qualityName: getInitialQualityName(),
   setQualityName: (qualityName) => set({ qualityName }),
 
+  // User override for day/night in Zone 1 (Flower Garden); Zone 2 blends to sunset & Zone 3 to moonlit night!
   isNightMode: getInitialNightMode(),
   toggleNightMode: () => set((state) => ({ isNightMode: !state.isNightMode })),
   setNightMode: (isNightMode) => set({ isNightMode }),
 
   isWishOpen: getInitialWishOpen(),
-  prevNightBeforeWish: false,
-  openWish: () =>
-    set((state) => ({
+  openWish: () => {
+    const st = get();
+    if (st.activeScene !== 'cliff') {
+      st.goToScene('cliff', { openWish: true });
+      return;
+    }
+    set({
       isWishOpen: true,
-      prevNightBeforeWish: state.isNightMode,
-      isNightMode: true,
       selectedFlower: null,
       hasInteracted: true,
-    })),
+    });
+  },
   closeWish: () =>
-    set((state) => ({
+    set({
       isWishOpen: false,
-      isNightMode: state.prevNightBeforeWish,
       selectedLantern: null,
       hoveredLantern: null,
-    })),
-  toggleWish: () =>
-    set((state) =>
-      state.isWishOpen
-        ? {
-            isWishOpen: false,
-            isNightMode: state.prevNightBeforeWish,
-            selectedLantern: null,
-            hoveredLantern: null,
-          }
-        : {
-            isWishOpen: true,
-            prevNightBeforeWish: state.isNightMode,
-            isNightMode: true,
-            selectedFlower: null,
-            selectedLantern: null,
-            hasInteracted: true,
-          }
-    ),
+    }),
+  toggleWish: () => {
+    const st = get();
+    if (st.activeScene !== 'cliff') {
+      st.goToScene('cliff', { openWish: true });
+      return;
+    }
+    if (st.isWishOpen) st.closeWish();
+    else st.openWish();
+  },
 
+  // Music autoplays on open with zero woosh/noise
   audioEnabled: true,
   toggleAudio: () => set((state) => ({ audioEnabled: !state.audioEnabled })),
 

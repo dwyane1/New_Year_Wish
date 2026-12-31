@@ -2,11 +2,10 @@ import React, { useMemo } from 'react';
 import * as THREE from 'three';
 import {
   getDistanceToPath,
+  getPathCenterX,
   getTerrainHeight,
-  PATH_LENGTH_Z,
+  GARDEN_END_Z,
   SUN_DIRECTION,
-  FOG_COLOR,
-  FOG_DENSITY,
 } from '../world/PathCurve';
 import { createRNG, fbm2D } from '../world/mathUtils';
 import { windGLSL, safeColorGLSL, sharedWindUniforms } from '../shaders/windGLSL';
@@ -108,12 +107,13 @@ export function HorizonFlowerSprites({ count = 85000 }) {
       attempts++;
 
       const x = (rng() - 0.5) * 320;
-      const z = rng() * 320 - 25;
+      const z = rng() * (GARDEN_END_Z + 28) - 25;
 
       // Keep clear of the immediate foreground path where 3D flowers & atlas cards live
-      if (Math.abs(x) < 9 && z > -5 && z < PATH_LENGTH_Z + 6) {
+      if (Math.abs(x) < 10 && z > -5 && z < GARDEN_END_Z + 6) {
         if (getDistanceToPath(x, z) < 3.6) continue;
       }
+      if (z > GARDEN_END_Z - 14 && Math.abs(x - getPathCenterX(z)) < 18) continue;
 
       // Sweeping natural drift color bands extending to the horizon
       const driftVal = fbm2D(x * 0.022 + 3.1, z * 0.022 + 7.4, 3);

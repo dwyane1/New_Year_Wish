@@ -1,13 +1,21 @@
-// Shared lightweight registry of real 3D flower head positions so butterflies
-// can pick actual blooms to approach, land on, rest, and sway with.
-const registry = {
-  anchors: [],
+// Shared lightweight registry of near-path flower heads (both 3D mesh & PhotoFlowers)
+// so butterflies, bees, and hiding rabbits share live wind-matched targets.
+const buckets = {
+  mesh: [],
+  photo: [],
 };
 
-export function setFlowerAnchors(list) {
-  registry.anchors = list;
+let combined = [];
+
+function rebuild() {
+  combined = [...buckets.mesh, ...buckets.photo];
+}
+
+export function setFlowerAnchors(anchors, bucket = 'mesh') {
+  buckets[bucket] = Array.isArray(anchors) ? anchors : [];
+  rebuild();
 }
 
 export function getFlowerAnchors() {
-  return registry.anchors;
+  return combined;
 }

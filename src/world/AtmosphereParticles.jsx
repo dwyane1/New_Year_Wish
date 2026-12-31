@@ -1,7 +1,7 @@
 import React, { useMemo, useRef, useEffect } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
-import { SUN_DIRECTION, getTerrainHeight } from './PathCurve';
+import { SUN_DIRECTION, getTerrainHeight, GARDEN_END_Z } from './PathCurve';
 import { createRNG } from './mathUtils';
 import { getWindJS, safeColorGLSL, sharedWindUniforms } from '../shaders/windGLSL';
 
@@ -236,7 +236,18 @@ export function AtmosphereParticles({ pollenCount = 650, petalCount = 95, lightS
     const time = state.clock.getElapsedTime();
     const cam = state.camera.position;
 
+    // Fade golden-hour petals & sun shafts out smoothly once we enter the Sunset Valley / Moonlit Cliff
+    const inGarden = Math.max(0, Math.min(1, 1 - (cam.z - (GARDEN_END_Z - 14)) / 34));
+
     if (petalsRef.current) {
+      petalsRef.current.visible = inGarden > 0.02;
+    }
+    if (shaftsGroupRef.current) {
+      shaftsGroupRef.current.visible = inGarden > 0.02;
+      shaftsData.mat.uniforms.uOpacity.value = 0.048 * inGarden;
+    }
+
+    if (petalsRef.current && petalsRef.current.visible) {
       const dummy = dummyRef.current;
       for (let i = 0; i < petalAgents.length; i++) {
         const a = petalAgents[i];

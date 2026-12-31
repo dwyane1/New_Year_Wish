@@ -60,7 +60,8 @@ export const safeColorGLSL = /* glsl */ `
 export const sharedWindUniforms = {
   uTime: { value: 0 },
   uWindStrength: { value: 1.0 },
+  uSunsetMix: { value: 0.0 },
   uNightMix: { value: 0.0 },
   uFogColor: { value: new THREE.Color('#efb17c') },
-  uFogDensity: { value: 0.0145 },
+  uFogDensity: { value: 0.0135 },
 };
